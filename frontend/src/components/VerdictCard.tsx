@@ -1,168 +1,146 @@
-import { Scale, Volume2 } from 'lucide-react';
-import type { AgentDisplayStatus, DebateVerdict } from '../types/debate';
+import { Award, Volume2 } from 'lucide-react';
+import type { DebateVerdict } from '../types/debate';
 
-// Props for the center AI Judge card
+// Props for the Final Verdict panel (bottom-right column)
 interface VerdictCardProps {
-  status: AgentDisplayStatus;
-  isDebating: boolean;
-  currentRound: number;
   verdict: DebateVerdict | null;
+  isDebating: boolean;
   speechSupported: boolean;
   isMuted: boolean;
   onReplayVerdict: (verdict: DebateVerdict) => void;
 }
 
-// TypeScript `Record<AgentDisplayStatus, string>` maps every AgentDisplayStatus union member to a label
-const STATUS_LABEL: Record<AgentDisplayStatus, string> = {
-  idle: 'Idle',
-  thinking: 'Evaluating...',
-  speaking: 'Speaking',
-};
+/**
+ * Formats a 0–100 backend score into a 0.0–10.0 / 10 scale for display.
+ */
+function formatTenScale(score: number): string {
+  return (score / 10).toFixed(1);
+}
 
 /**
- * Center panel for the AI Judge ("Moderator & Evaluator"), showing
- * observation status during the debate and the Final Verdict once complete.
+ * Final Verdict panel displaying the laurel winner banner, side-by-side
+ * Pro Score / Con Score cards (X.X / 10), and Summary with reasoning & feedback.
  */
 export function VerdictCard({
-  status,
-  isDebating,
-  currentRound,
   verdict,
+  isDebating,
   speechSupported,
   isMuted,
   onReplayVerdict,
 }: VerdictCardProps) {
-  // Style the Judge's status pill
-  const statusStyle =
-    status === 'speaking'
-      ? 'border-slate-300 bg-slate-100 text-slate-800'
-      : status === 'thinking'
-        ? 'border-amber-200 bg-amber-50 text-amber-800'
-        : 'border-gray-200 bg-gray-50 text-gray-600';
-
-  // Optional chaining (`verdict?.winner`) safely reads `.winner` without crashing when `verdict` is `null`
-  const winnerBadgeStyle =
+  const winnerLabel =
     verdict?.winner === 'Affirmative'
-      ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+      ? 'Winner: Affirmative (Pro)'
       : verdict?.winner === 'Negative'
-        ? 'border-rose-200 bg-rose-50 text-rose-800'
-        : 'border-slate-200 bg-slate-50 text-slate-800';
+        ? 'Winner: Negative (Con)'
+        : verdict?.winner === 'Draw'
+          ? 'Result: Draw'
+          : '';
+
+  const bannerStyle =
+    verdict?.winner === 'Affirmative'
+      ? 'border-emerald-200 bg-emerald-50/70 text-emerald-900'
+      : verdict?.winner === 'Negative'
+        ? 'border-rose-200 bg-rose-50/70 text-rose-900'
+        : 'border-slate-200 bg-slate-50 text-slate-900';
 
   return (
-    <section className="flex flex-col rounded-lg border border-gray-200 bg-white p-5">
-      {/* Judge Header */}
-      <div className="flex items-start justify-between gap-2 border-b border-gray-100 pb-3">
-        <div className="flex items-center gap-2">
-          <Scale className="h-4 w-4 text-slate-600" />
-          <div>
-            <h2 className="text-base font-semibold text-gray-900">AI Judge</h2>
-            <p className="text-xs text-gray-500">Moderator &amp; Evaluator</p>
-          </div>
-        </div>
-
-        <span
-          className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium ${statusStyle}`}
-        >
-          {status === 'speaking' && (
-            <span className="h-1.5 w-1.5 rounded-full bg-slate-700" />
-          )}
-          {STATUS_LABEL[status]}
-        </span>
+    <section className="flex flex-col rounded-xl border border-gray-200 bg-white">
+      <div className="flex items-center justify-between border-b border-gray-200 px-5 py-3.5">
+        <h2 className="text-sm font-semibold text-gray-900">Final Verdict</h2>
+        {verdict && speechSupported && (
+          <button
+            type="button"
+            onClick={() => onReplayVerdict(verdict)}
+            disabled={isMuted}
+            className="inline-flex items-center gap-1 rounded border border-gray-200 bg-white px-2 py-0.5 text-xs font-medium text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50"
+            title={isMuted ? 'Unmute to replay verdict' : 'Replay verdict'}
+          >
+            <Volume2 className="h-3 w-3" />
+            <span>Replay</span>
+          </button>
+        )}
       </div>
 
-      {/* Body: Show Final Verdict if available, otherwise show current observation status */}
-      <div className="mt-4 flex-1">
+      <div className="flex-1 p-5">
         {verdict ? (
           <div className="space-y-4">
-            {/* Winner Banner + Replay Verdict Button */}
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <span className="text-xs font-medium text-gray-500">Winner:</span>
-                <span
-                  className={`rounded-md border px-2.5 py-0.5 text-xs font-semibold ${winnerBadgeStyle}`}
-                >
-                  {verdict.winner}
-                </span>
-              </div>
-
-              {speechSupported && (
-                <button
-                  type="button"
-                  onClick={() => onReplayVerdict(verdict)}
-                  disabled={isMuted}
-                  className="inline-flex items-center gap-1 rounded border border-gray-200 bg-white px-2 py-0.5 text-xs font-medium text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50"
-                  title={isMuted ? 'Unmute to replay verdict' : 'Replay verdict'}
-                >
-                  <Volume2 className="h-3 w-3" />
-                  <span>Replay</span>
-                </button>
-              )}
+            {/* Laurel Wreath Winner Banner */}
+            <div
+              className={`flex items-center justify-center gap-2 rounded-lg border px-4 py-3 text-center ${bannerStyle}`}
+            >
+              <Award className="h-5 w-5 shrink-0" />
+              <span className="font-serif text-base font-semibold">
+                {winnerLabel}
+              </span>
             </div>
 
-            {/* Side-by-Side Scores */}
-            <div className="grid grid-cols-2 gap-2">
-              <div className="rounded-md border border-emerald-200 bg-emerald-50/50 p-2.5 text-center">
-                <div className="text-[11px] font-medium text-emerald-700">
-                  Affirmative
+            {/* Side-by-Side Pro Score & Con Score (X.X / 10) */}
+            <div className="grid grid-cols-2 gap-3">
+              <div className="rounded-lg border border-emerald-200 bg-emerald-50/40 p-3 text-center">
+                <div className="text-xs font-medium text-emerald-700">
+                  Pro Score
                 </div>
-                <div className="mt-0.5 text-lg font-semibold text-gray-900">
-                  {verdict.affirmative_score}
+                <div className="mt-1 text-xl font-semibold text-gray-900">
+                  {formatTenScale(verdict.affirmative_score)}{' '}
+                  <span className="text-xs font-normal text-gray-500">
+                    / 10
+                  </span>
                 </div>
               </div>
-              <div className="rounded-md border border-rose-200 bg-rose-50/50 p-2.5 text-center">
-                <div className="text-[11px] font-medium text-rose-700">
-                  Negative
+              <div className="rounded-lg border border-rose-200 bg-rose-50/40 p-3 text-center">
+                <div className="text-xs font-medium text-rose-700">
+                  Con Score
                 </div>
-                <div className="mt-0.5 text-lg font-semibold text-gray-900">
-                  {verdict.negative_score}
+                <div className="mt-1 text-xl font-semibold text-gray-900">
+                  {formatTenScale(verdict.negative_score)}{' '}
+                  <span className="text-xs font-normal text-gray-500">
+                    / 10
+                  </span>
                 </div>
               </div>
             </div>
 
-            {/* Judge's Overall Reasoning */}
-            <div>
-              <h3 className="text-xs font-semibold uppercase tracking-wide text-gray-500">
-                Reasoning
-              </h3>
-              <p className="mt-1 whitespace-pre-wrap text-sm leading-relaxed text-gray-800">
-                {verdict.reasoning}
-              </p>
-            </div>
-
-            {/* Side-specific Feedback */}
-            <div className="space-y-2 border-t border-gray-100 pt-3">
+            {/* Summary Card: Reasoning & Side-Specific Feedback */}
+            <div className="space-y-3 rounded-lg border border-gray-200 bg-gray-50/50 p-4">
               <div>
-                <h4 className="text-xs font-medium text-emerald-700">
-                  Affirmative Feedback
-                </h4>
-                <p className="mt-0.5 text-xs leading-relaxed text-gray-700">
-                  {verdict.affirmative_feedback}
+                <h3 className="text-xs font-semibold uppercase tracking-wide text-gray-500">
+                  Summary
+                </h3>
+                <p className="mt-1 whitespace-pre-wrap text-sm leading-relaxed text-gray-800">
+                  {verdict.reasoning}
                 </p>
               </div>
-              <div>
-                <h4 className="text-xs font-medium text-rose-700">
-                  Negative Feedback
-                </h4>
-                <p className="mt-0.5 text-xs leading-relaxed text-gray-700">
-                  {verdict.negative_feedback}
-                </p>
+
+              <div className="space-y-2 border-t border-gray-200/80 pt-3">
+                <div>
+                  <h4 className="text-xs font-medium text-emerald-700">
+                    Affirmative Feedback
+                  </h4>
+                  <p className="mt-0.5 text-xs leading-relaxed text-gray-700">
+                    {verdict.affirmative_feedback}
+                  </p>
+                </div>
+                <div>
+                  <h4 className="text-xs font-medium text-rose-700">
+                    Negative Feedback
+                  </h4>
+                  <p className="mt-0.5 text-xs leading-relaxed text-gray-700">
+                    {verdict.negative_feedback}
+                  </p>
+                </div>
               </div>
             </div>
           </div>
         ) : (
-          /* Placeholder shown before the verdict arrives */
-          <div className="flex h-full flex-col items-center justify-center py-6 text-center">
-            <p className="text-sm font-medium text-gray-700">
-              {status === 'thinking'
-                ? 'Deliberating on final verdict...'
-                : isDebating
-                  ? currentRound > 0
-                    ? `Observing Round ${currentRound}...`
-                    : 'Observing debate...'
-                  : 'Ready to moderate'}
+          <div className="flex h-full flex-col items-center justify-center py-10 text-center">
+            <p className="text-sm font-medium text-gray-600">
+              {isDebating
+                ? 'Awaiting final verdict...'
+                : 'No verdict issued yet'}
             </p>
             <p className="mt-1 max-w-xs text-xs text-gray-400">
-              The judge evaluates clarity, evidence, and rebuttals after all
+              Scores and judicial reasoning will appear here once all debate
               rounds conclude.
             </p>
           </div>

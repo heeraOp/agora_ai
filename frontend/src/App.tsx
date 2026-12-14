@@ -1,31 +1,44 @@
 import { useMemo, useState } from 'react';
 import { AgentCard } from './components/AgentCard';
 import { DebateControls } from './components/DebateControls';
+import { JudgeCard } from './components/JudgeCard';
 import { Transcript } from './components/Transcript';
 import { VerdictCard } from './components/VerdictCard';
 import { useDebate } from './hooks/useDebate';
 import { useSpeech } from './hooks/useSpeech';
-import type { AgentDisplayStatus, AgentId, DebateMessage, DebateVerdict } from './types/debate';
+import type {
+  AgentDisplayStatus,
+  AgentId,
+  DebateMessage,
+  DebateVerdict,
+} from './types/debate';
 
 /**
  * Formats the Judge's final verdict into a natural spoken sentence
  * for the browser's text-to-speech engine.
  */
 function formatVerdictSpeech(verdict: DebateVerdict): string {
-  return `The debate has concluded. Winner: ${verdict.winner}. Affirmative scored ${verdict.affirmative_score}, Negative scored ${verdict.negative_score}. ${verdict.reasoning}`;
+  return `The debate has concluded. Winner: ${verdict.winner}. Affirmative scored ${(
+    verdict.affirmative_score / 10
+  ).toFixed(1)} out of 10, Negative scored ${(
+    verdict.negative_score / 10
+  ).toFixed(1)} out of 10. ${verdict.reasoning}`;
 }
 
 /**
  * Root component for the Agora AI Debate Arena.
  * Connects the debate SSE stream (useDebate) with sequential speech output (useSpeech)
- * and renders the controls, three-column arena, and live transcript.
+ * and renders the header, hero, controls, three-column arena, and bottom two-column
+ * transcript & verdict section.
  */
 export function App() {
-  // Controlled form state for the debate topic and number of rounds
+  // Controlled form state for the debate topic, rounds (default 3), and web search settings
   const [topic, setTopic] = useState(
     'Should artificial intelligence development be open-source?'
   );
-  const [rounds, setRounds] = useState(2);
+  const [rounds, setRounds] = useState(3);
+  const [webSearch, setWebSearch] = useState(true);
+  const [maxSources, setMaxSources] = useState(3);
 
   // Manage queued browser text-to-speech
   const speech = useSpeech();
@@ -69,7 +82,12 @@ export function App() {
   // `void` explicitly marks the returned Promise as intentionally un-awaited.
   const handleStart = () => {
     speech.cancelSpeech();
-    void debate.startDebate(topic, rounds);
+    void debate.startDebate(topic, rounds, webSearch, maxSources);
+  };
+
+  const handleWebSearchChange = (enabled: boolean, sources: number) => {
+    setWebSearch(enabled);
+    setMaxSources(sources);
   };
 
   // Replay an individual debater message on demand
@@ -84,12 +102,13 @@ export function App() {
 
   return (
     <div className="min-h-screen bg-white text-gray-900">
-      {/* Top Header & Debate Configuration Bar */}
+      {/* Top Header, Hero, and Topic/Controls Bar */}
       <DebateControls
         topic={topic}
         rounds={rounds}
+        webSearch={webSearch}
+        maxSources={maxSources}
         isDebating={debate.isDebating}
-        currentRound={debate.currentRound}
         health={debate.health}
         healthLoading={debate.healthLoading}
         speechSupported={speech.speechSupported}
@@ -97,6 +116,7 @@ export function App() {
         isMuted={speech.isMuted}
         onTopicChange={setTopic}
         onRoundsChange={setRounds}
+        onWebSearchChange={handleWebSearchChange}
         onStart={handleStart}
         onStop={debate.stopDebate}
         onRefreshHealth={() => void debate.refreshHealth()}
@@ -104,12 +124,12 @@ export function App() {
         onToggleMute={speech.toggleMute}
       />
 
-      <main className="mx-auto max-w-7xl space-y-6 px-4 py-6 sm:px-6">
+      <main className="mx-auto max-w-7xl space-y-6 px-4 pb-10 sm:px-6">
         {/* Error Banner shown if the backend returns an error or network fails */}
         {debate.error && (
           <div
             role="alert"
-            className="rounded-md border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800"
+            className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800"
           >
             {debate.error}
           </div>
@@ -121,31 +141,32 @@ export function App() {
           <AgentCard
             side="affirmative"
             name={affirmativeMessages[0]?.agent_name || 'Affirmative'}
-            role={affirmativeMessages[0]?.role || 'Argues in favour'}
+            role={affirmativeMessages[0]?.role || 'Argues in favour of the topic'}
             status={getDisplayStatus('affirmative')}
+            totalRounds={rounds}
             messages={affirmativeMessages}
             speechSupported={speech.speechSupported}
             isMuted={speech.isMuted}
             onReplay={handleReplayMessage}
           />
 
-          {/* Center: AI Judge & Final Verdict */}
-          <VerdictCard
+          {/* Center: AI Judge (Moderator & Evaluator) */}
+          <JudgeCard
             status={getDisplayStatus('judge')}
             isDebating={debate.isDebating}
             currentRound={debate.currentRound}
+            totalRounds={rounds}
+            messageCount={debate.messages.length}
             verdict={debate.verdict}
-            speechSupported={speech.speechSupported}
-            isMuted={speech.isMuted}
-            onReplayVerdict={handleReplayVerdict}
           />
 
           {/* Right: Negative ("Con") Agent */}
           <AgentCard
             side="negative"
             name={negativeMessages[0]?.agent_name || 'Negative'}
-            role={negativeMessages[0]?.role || 'Argues against'}
+            role={negativeMessages[0]?.role || 'Argues against the topic'}
             status={getDisplayStatus('negative')}
+            totalRounds={rounds}
             messages={negativeMessages}
             speechSupported={speech.speechSupported}
             isMuted={speech.isMuted}
@@ -153,14 +174,28 @@ export function App() {
           />
         </div>
 
-        {/* Chronological Live Debate Transcript */}
-        <Transcript
-          messages={debate.messages}
-          speakingMessageId={speech.speakingMessageId}
-          speechSupported={speech.speechSupported}
-          isMuted={speech.isMuted}
-          onReplay={handleReplayMessage}
-        />
+        {/* Bottom Two-Column Section: Transcript (Left) + Final Verdict (Right) */}
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+          <Transcript
+            messages={debate.messages}
+            verdict={debate.verdict}
+            currentRound={debate.currentRound}
+            totalRounds={rounds}
+            speakingMessageId={speech.speakingMessageId}
+            speechSupported={speech.speechSupported}
+            isMuted={speech.isMuted}
+            onReplay={handleReplayMessage}
+            onReplayVerdict={handleReplayVerdict}
+          />
+
+          <VerdictCard
+            verdict={debate.verdict}
+            isDebating={debate.isDebating}
+            speechSupported={speech.speechSupported}
+            isMuted={speech.isMuted}
+            onReplayVerdict={handleReplayVerdict}
+          />
+        </div>
       </main>
     </div>
   );

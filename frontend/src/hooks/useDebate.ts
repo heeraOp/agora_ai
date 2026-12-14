@@ -34,7 +34,12 @@ interface UseDebateReturn {
   verdict: DebateVerdict | null;
   error: string | null;
   refreshHealth: () => Promise<void>;
-  startDebate: (topic: string, rounds: number) => Promise<void>;
+  startDebate: (
+    topic: string,
+    rounds: number,
+    webSearch?: boolean,
+    maxSources?: number
+  ) => Promise<void>;
   stopDebate: () => void;
 }
 
@@ -197,7 +202,7 @@ export function useDebate(options: UseDebateOptions = {}): UseDebateReturn {
   // Starts a new debate by POSTing to /api/debate/stream and reading the SSE response chunk by chunk.
   // Depends on `[handleSseEvent]` so it stays memoized across renders.
   const startDebate = useCallback(
-    async (topic: string, rounds: number) => {
+    async (topic: string, rounds: number, webSearch = true, maxSources = 3) => {
       const trimmedTopic = topic.trim();
       if (!trimmedTopic) {
         setError('Please enter a debate topic before starting.');
@@ -224,7 +229,12 @@ export function useDebate(options: UseDebateOptions = {}): UseDebateReturn {
           headers: {
             'Content-Type': 'application/json',
           },
-          body: JSON.stringify({ topic: trimmedTopic, rounds }),
+          body: JSON.stringify({
+            topic: trimmedTopic,
+            rounds,
+            web_search: webSearch,
+            max_sources: maxSources,
+          }),
           signal: controller.signal,
         });
 

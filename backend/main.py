@@ -45,9 +45,11 @@ app.add_middleware(
 class DebateRequest(BaseModel):
     """Request body for starting a new debate stream."""
 
-    # `Field(...)` marks `topic` as required (`...`) and enforces length bounds; `ge=1, le=5` bounds `rounds`.
+    # `Field(...)` marks `topic` as required (`...`) and enforces length bounds; `ge=1, le=5` bounds `rounds` and `max_sources`.
     topic: str = Field(..., min_length=1, max_length=500, description="The debate motion/topic.")
     rounds: int = Field(default=2, ge=1, le=5, description="Number of debate rounds (1-5).")
+    web_search: bool = Field(default=True, description="Whether debaters fetch real web sources per turn.")
+    max_sources: int = Field(default=3, ge=1, le=5, description="Max web sources per turn (1-5).")
 
     # `@field_validator` runs custom validation after Pydantic's built-in type checks; `@classmethod` is required by Pydantic v2.
     @field_validator("topic")
@@ -130,6 +132,8 @@ async def debate_event_stream(
         "topic": debate_req.topic,
         "max_rounds": debate_req.rounds,
         "current_round": 1,
+        "web_search": debate_req.web_search,
+        "max_sources": debate_req.max_sources,
         "messages": [],
         "next_speaker": "affirmative",
         "verdict": None,
