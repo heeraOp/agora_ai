@@ -77,32 +77,128 @@ function parseSseBlock(block: string): { event: string; data: string } | null {
   return { event, data: dataLines.join('\n') };
 }
 
+const SESSION_STORAGE_KEY = 'agora_debate_session_v1';
+
+interface PersistedDebateSession {
+  debateId: string | null;
+  isDebating: boolean;
+  messages: DebateMessage[];
+  currentRound: number;
+  verdict: DebateVerdict | null;
+}
+
 /**
- * Custom hook that manages backend health checks and the SSE debate stream.
+ * Safely reads saved debate session state from browser sessionStorage.
+ * Returns empty defaults if nothing is saved or JSON parsing fails.
+ */
+function loadSessionState(): PersistedDebateSession {
+  try {
+    if (typeof window === 'undefined' || !window.sessionStorage) {
+      return {
+        debateId: null,
+        isDebating: false,
+        messages: [],
+        currentRound: 0,
+        verdict: null,
+      };
+    }
+    const raw = window.sessionStorage.getItem(SESSION_STORAGE_KEY);
+    if (!raw) {
+      return {
+        debateId: null,
+        isDebating: false,
+        messages: [],
+        currentRound: 0,
+        verdict: null,
+      };
+    }
+    const parsed = JSON.parse(raw) as Partial<PersistedDebateSession>;
+    return {
+      debateId: typeof parsed.debateId === 'string' ? parsed.debateId : null,
+      isDebating: Boolean(parsed.isDebating),
+      messages: Array.isArray(parsed.messages) ? parsed.messages : [],
+      currentRound:
+        typeof parsed.currentRound === 'number' ? parsed.currentRound : 0,
+      verdict: parsed.verdict ?? null,
+    };
+  } catch {
+    return {
+      debateId: null,
+      isDebating: false,
+      messages: [],
+      currentRound: 0,
+      verdict: null,
+    };
+  }
+}
+
+/**
+ * Custom hook that manages backend health checks and the SSE debate stream,
+ * including reconnecting to an active backend debate session across browser refreshes.
  */
 export function useDebate(options: UseDebateOptions = {}): UseDebateReturn {
-  // `useState` holds reactive UI state; updating any of these re-renders consuming components
+  // `useState` holds reactive UI state; updating any of these re-renders consuming components.
+  // Lazy initializers `() => loadSessionState()...` restore the current tab's debate on refresh.
   const [health, setHealth] = useState<HealthStatus | null>(null);
   const [healthLoading, setHealthLoading] = useState<boolean>(true);
-  const [isDebating, setIsDebating] = useState<boolean>(false);
-  const [currentRound, setCurrentRound] = useState<number>(0);
+  const [debateId, setDebateId] = useState<string | null>(
+    () => loadSessionState().debateId
+  );
+  const [isDebating, setIsDebating] = useState<boolean>(
+    () => loadSessionState().isDebating
+  );
+  const [currentRound, setCurrentRound] = useState<number>(
+    () => loadSessionState().currentRound
+  );
   const [agentStatuses, setAgentStatuses] =
     useState<Record<AgentId, AgentBackendStatus>>(INITIAL_STATUSES);
-  const [messages, setMessages] = useState<DebateMessage[]>([]);
-  const [verdict, setVerdict] = useState<DebateVerdict | null>(null);
+  const [messages, setMessages] = useState<DebateMessage[]>(
+    () => loadSessionState().messages
+  );
+  const [verdict, setVerdict] = useState<DebateVerdict | null>(
+    () => loadSessionState().verdict
+  );
   const [error, setError] = useState<string | null>(null);
 
   // `useRef` stores mutable values that persist across renders without causing re-renders.
   // `AbortController` is a browser API that lets us cancel an in-flight `fetch` + `ReadableStream`
   // immediately when the user clicks "Stop" or navigates away.
   const abortControllerRef = useRef<AbortController | null>(null);
-  // Keep latest callbacks in a ref so stream handlers always call the current functions
-  // without forcing `startDebate` to be recreated every time `options` object identity changes.
+  // Keep latest callbacks and state in refs so async stream/stop handlers always see current values
   const optionsRef = useRef(options);
   optionsRef.current = options;
 
-  // `useCallback` with empty `[]` dependency array means `refreshHealth` is created once and never changes.
-  // Calls GET /api/health to check if the backend and Ollama are reachable.
+  const debateIdRef = useRef(debateId);
+  debateIdRef.current = debateId;
+
+  const messagesRef = useRef(messages);
+  messagesRef.current = messages;
+
+  const verdictRef = useRef(verdict);
+  verdictRef.current = verdict;
+
+  // Persist `{ debateId, isDebating, messages, currentRound, verdict }` to sessionStorage
+  useEffect(() => {
+    if (
+      !debateId &&
+      !isDebating &&
+      messages.length === 0 &&
+      currentRound === 0 &&
+      verdict === null
+    ) {
+      return;
+    }
+    try {
+      window.sessionStorage.setItem(
+        SESSION_STORAGE_KEY,
+        JSON.stringify({ debateId, isDebating, messages, currentRound, verdict })
+      );
+    } catch {
+      // Ignore storage quota or private-mode errors
+    }
+  }, [debateId, isDebating, messages, currentRound, verdict]);
+
+  // Calls GET /api/health to check if the backend and Ollama are reachable
   const refreshHealth = useCallback(async () => {
     setHealthLoading(true);
     try {
@@ -127,31 +223,12 @@ export function useDebate(options: UseDebateOptions = {}): UseDebateReturn {
     }
   }, []);
 
-  // Run an initial health check when the page loads (`[refreshHealth]` runs once since refreshHealth is memoized)
+  // Run an initial health check when the page loads
   useEffect(() => {
     void refreshHealth();
   }, [refreshHealth]);
 
-  // Stops the active debate stream by signaling AbortController and resetting statuses to idle
-  const stopDebate = useCallback(() => {
-    if (abortControllerRef.current) {
-      abortControllerRef.current.abort();
-      abortControllerRef.current = null;
-    }
-    setIsDebating(false);
-    setAgentStatuses(INITIAL_STATUSES);
-    optionsRef.current.onStop?.();
-  }, []);
-
-  // Abort any active stream on unmount so we don't leak network connections
-  useEffect(() => {
-    return () => {
-      abortControllerRef.current?.abort();
-    };
-  }, []);
-
-  // Routes each parsed SSE event to the right React state update.
-  // Empty `[]` dependency array is safe because all state setters (`setMessages`, etc.) and `optionsRef` are stable.
+  // Routes each parsed SSE event to the right React state update, deduplicating replayed messages
   const handleSseEvent = useCallback((event: string, rawData: string) => {
     try {
       const parsed = JSON.parse(rawData);
@@ -159,7 +236,6 @@ export function useDebate(options: UseDebateOptions = {}): UseDebateReturn {
       switch (event) {
         case 'status': {
           const statusEvent = parsed as DebateStatusEvent;
-          // Functional state update `(prev) => ...` ensures we merge into the latest status map
           setAgentStatuses((prev) => ({
             ...prev,
             [statusEvent.agent]: statusEvent.status,
@@ -171,14 +247,24 @@ export function useDebate(options: UseDebateOptions = {}): UseDebateReturn {
         }
         case 'message': {
           const messageEvent = parsed as DebateMessage;
-          setMessages((prev) => [...prev, messageEvent]);
+          // Deduplicate replayed messages so refreshing doesn't duplicate cards or re-speak old turns
+          if (messagesRef.current.some((m) => m.id === messageEvent.id)) {
+            break;
+          }
+          const nextMessages = [...messagesRef.current, messageEvent];
+          messagesRef.current = nextMessages;
+          setMessages(nextMessages);
           optionsRef.current.onMessage?.(messageEvent);
           break;
         }
         case 'verdict': {
           const verdictEvent = parsed as DebateVerdict;
+          const alreadyHadVerdict = Boolean(verdictRef.current);
+          verdictRef.current = verdictEvent;
           setVerdict(verdictEvent);
-          optionsRef.current.onVerdict?.(verdictEvent);
+          if (!alreadyHadVerdict) {
+            optionsRef.current.onVerdict?.(verdictEvent);
+          }
           break;
         }
         case 'done': {
@@ -199,44 +285,25 @@ export function useDebate(options: UseDebateOptions = {}): UseDebateReturn {
     }
   }, []);
 
-  // Starts a new debate by POSTing to /api/debate/stream and reading the SSE response chunk by chunk.
-  // Depends on `[handleSseEvent]` so it stays memoized across renders.
-  const startDebate = useCallback(
-    async (topic: string, rounds: number, webSearch = true, maxSources = 3) => {
-      const trimmedTopic = topic.trim();
-      if (!trimmedTopic) {
-        setError('Please enter a debate topic before starting.');
-        return;
-      }
-
-      // Cancel any previous run cleanly before starting a new AbortController
+  // Opens an SSE stream on GET /api/debate/events/{id} and processes events until done or aborted
+  const connectToEventStream = useCallback(
+    async (id: string) => {
       abortControllerRef.current?.abort();
       const controller = new AbortController();
       abortControllerRef.current = controller;
 
-      // Reset UI state for the new debate
-      setError(null);
-      setMessages([]);
-      setVerdict(null);
-      setCurrentRound(0);
-      setAgentStatuses(INITIAL_STATUSES);
-      setIsDebating(true);
-
       try {
-        // Pass `signal: controller.signal` so `controller.abort()` cancels this HTTP request/stream
-        const response = await fetch(`${API_BASE_URL}/api/debate/stream`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            topic: trimmedTopic,
-            rounds,
-            web_search: webSearch,
-            max_sources: maxSources,
-          }),
+        const response = await fetch(`${API_BASE_URL}/api/debate/events/${id}`, {
+          method: 'GET',
           signal: controller.signal,
         });
+
+        // If the backend restarted and lost the in-memory run, reset debating state cleanly
+        if (response.status === 404) {
+          setIsDebating(false);
+          setAgentStatuses(INITIAL_STATUSES);
+          return;
+        }
 
         if (!response.ok) {
           let detail = `Request failed with status ${response.status}`;
@@ -253,10 +320,7 @@ export function useDebate(options: UseDebateOptions = {}): UseDebateReturn {
           throw new Error('ReadableStream is not supported by this browser.');
         }
 
-        // `response.body` is a browser `ReadableStream<Uint8Array>`.
-        // `getReader()` locks the stream so we can `await reader.read()` raw byte chunks as they arrive.
-        // `TextDecoder` converts raw UTF-8 `Uint8Array` bytes into JavaScript strings;
-        // `{ stream: true }` tells it to buffer incomplete multi-byte characters across chunk boundaries.
+        // Read the streaming response body incrementally using ReadableStream + TextDecoder
         const reader = response.body.getReader();
         const decoder = new TextDecoder();
         let buffer = '';
@@ -265,10 +329,8 @@ export function useDebate(options: UseDebateOptions = {}): UseDebateReturn {
           const { done, value } = await reader.read();
           if (done) break;
 
-          // Append decoded chunk to our string buffer and split on double newlines (SSE event boundaries)
           buffer += decoder.decode(value, { stream: true });
           const blocks = buffer.split(/\r?\n\r?\n/);
-          // `.pop()` removes the last element, which may be an incomplete SSE event still arriving in the next chunk
           buffer = blocks.pop() ?? '';
 
           for (const block of blocks) {
@@ -279,7 +341,6 @@ export function useDebate(options: UseDebateOptions = {}): UseDebateReturn {
           }
         }
 
-        // Flush any remaining buffered event after the stream closes
         if (buffer.trim()) {
           const parsedBlock = parseSseBlock(buffer);
           if (parsedBlock) {
@@ -287,8 +348,6 @@ export function useDebate(options: UseDebateOptions = {}): UseDebateReturn {
           }
         }
       } catch (err) {
-        // `fetch` / `reader.read()` rejects with `DOMException('AbortError')` when aborted;
-        // ignore it because that means the user intentionally clicked Stop.
         if (err instanceof DOMException && err.name === 'AbortError') {
           return;
         }
@@ -296,15 +355,134 @@ export function useDebate(options: UseDebateOptions = {}): UseDebateReturn {
           err instanceof Error ? err.message : 'Failed to connect to debate stream.';
         setError(message);
       } finally {
-        // Only clear the ref if it still points to this request's controller (avoids clobbering a newer run)
         if (abortControllerRef.current === controller) {
           abortControllerRef.current = null;
         }
+        if (!controller.signal.aborted) {
+          setIsDebating(false);
+          setAgentStatuses(INITIAL_STATUSES);
+        }
+      }
+    },
+    [handleSseEvent]
+  );
+
+  // On initial mount, if sessionStorage has an active debateId, automatically reconnect to its SSE stream
+  useEffect(() => {
+    const saved = loadSessionState();
+    if (saved.debateId && saved.isDebating) {
+      void connectToEventStream(saved.debateId);
+    }
+    return () => {
+      abortControllerRef.current?.abort();
+    };
+  }, [connectToEventStream]);
+
+  // Stops the active debate stream, tells the backend to cancel the run, and resets statuses to idle
+  const stopDebate = useCallback(() => {
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+      abortControllerRef.current = null;
+    }
+
+    const activeId = debateIdRef.current;
+    if (activeId) {
+      // Fire-and-forget backend cancellation
+      void fetch(`${API_BASE_URL}/api/debate/stop/${activeId}`, {
+        method: 'POST',
+      }).catch(() => {
+        // Ignore network errors on stop
+      });
+    }
+
+    setIsDebating(false);
+    setAgentStatuses(INITIAL_STATUSES);
+    optionsRef.current.onStop?.();
+  }, []);
+
+  // Starts a new background debate via POST /api/debate/start and connects to its SSE event stream
+  const startDebate = useCallback(
+    async (topic: string, rounds: number, webSearch = true, maxSources = 3) => {
+      const trimmedTopic = topic.trim();
+      if (!trimmedTopic) {
+        setError('Please enter a debate topic before starting.');
+        return;
+      }
+
+      abortControllerRef.current?.abort();
+
+      // Clear any previous persisted session and reset UI state for the new debate
+      try {
+        window.sessionStorage.removeItem(SESSION_STORAGE_KEY);
+      } catch {
+        // Ignore storage errors
+      }
+      messagesRef.current = [];
+      verdictRef.current = null;
+      setError(null);
+      setMessages([]);
+      setVerdict(null);
+      setCurrentRound(0);
+      setAgentStatuses(INITIAL_STATUSES);
+      setDebateId(null);
+      setIsDebating(true);
+
+      try {
+        const response = await fetch(`${API_BASE_URL}/api/debate/start`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            topic: trimmedTopic,
+            rounds,
+            web_search: webSearch,
+            max_sources: maxSources,
+          }),
+        });
+
+        if (!response.ok) {
+          let detail = `Request failed with status ${response.status}`;
+          try {
+            const errJson = await response.json();
+            if (errJson?.detail) detail = String(errJson.detail);
+          } catch {
+            // Keep default detail
+          }
+          throw new Error(detail);
+        }
+
+        const data = (await response.json()) as { debate_id: string };
+        const newDebateId = data.debate_id;
+        debateIdRef.current = newDebateId;
+        setDebateId(newDebateId);
+
+        // Save debateId & isDebating immediately so even an instant refresh can reconnect
+        try {
+          window.sessionStorage.setItem(
+            SESSION_STORAGE_KEY,
+            JSON.stringify({
+              debateId: newDebateId,
+              isDebating: true,
+              messages: [],
+              currentRound: 0,
+              verdict: null,
+            })
+          );
+        } catch {
+          // Ignore storage errors
+        }
+
+        await connectToEventStream(newDebateId);
+      } catch (err) {
+        const message =
+          err instanceof Error ? err.message : 'Failed to start debate.';
+        setError(message);
         setIsDebating(false);
         setAgentStatuses(INITIAL_STATUSES);
       }
     },
-    [handleSseEvent]
+    [connectToEventStream]
   );
 
   return {

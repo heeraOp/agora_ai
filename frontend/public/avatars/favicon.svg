@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title desc">
+  <title id="title">CHEIRAP emblem</title>
+  <desc id="desc">A black classical column enclosed by a bold C, inside a thin rounded-square border on a white background.</desc>
+  <rect x="28" y="28" width="456" height="456" rx="76" fill="#fff" stroke="#111" stroke-width="5"/>
+
+  <!-- Open C-shaped outer mark -->
+  <path d="M365 139
+           A174 174 0 1 0 365 373
+           L348 337
+           A135 135 0 1 1 348 175
+           Z" fill="#080808"/>
+
+  <!-- Classical column capital -->
+  <path d="M165 184 Q165 178 173 178 H340 Q348 178 348 184
+           L344 204 Q341 220 324 225 H189 Q172 220 169 204 Z" fill="#080808"/>
+  <path d="M181 190 H332 Q329 204 317 208 H196 Q184 204 181 190 Z" fill="#fff"/>
+  <path d="M190 218 Q190 212 198 212 H315 Q323 212 323 218
+           L319 229 Q316 237 306 237 H207 Q197 237 194 229 Z" fill="#080808"/>
+  <path d="M204 222 H309 Q307 228 300 228 H213 Q206 228 204 222 Z" fill="#fff"/>
+
+  <!-- Three fluted shafts -->
+  <rect x="211" y="246" width="19" height="112" rx="8" fill="#080808"/>
+  <rect x="247" y="246" width="19" height="112" rx="8" fill="#080808"/>
+  <rect x="283" y="246" width="19" height="112" rx="8" fill="#080808"/>
+
+  <!-- Column base -->
+  <path d="M198 373 Q198 364 209 364 H305 Q316 364 316 373
+           L313 383 H201 Z" fill="#080808"/>
+  <path d="M183 392 Q183 383 196 383 H328 Q341 383 341 392
+           L341 401 H183 Z" fill="#080808"/>
+</svg>

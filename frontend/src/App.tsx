@@ -26,7 +26,7 @@ function formatVerdictSpeech(verdict: DebateVerdict): string {
 }
 
 /**
- * Root component for the Agora AI Debate Arena.
+ * Root component for the Cheirap Debate Arena.
  * Connects the debate SSE stream (useDebate) with sequential speech output (useSpeech)
  * and renders the header, hero, controls, three-column arena, and bottom two-column
  * transcript & verdict section.

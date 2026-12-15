@@ -1,5 +1,5 @@
 /**
- * Core TypeScript types matching the Agora AI backend API contract.
+ * Core TypeScript types matching the Cheirap backend API contract.
  * These interfaces describe the exact shape of JSON data sent by the backend
  * so TypeScript can catch typos or missing fields before the app runs.
  */

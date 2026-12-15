@@ -3,13 +3,16 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from types import SimpleNamespace
 from unittest.mock import patch
 
+import httpx
 import pytest
 from pydantic import ValidationError
 
 import debate_graph as dg
+import main
 import web_search
 from main import DebateRequest
 
@@ -247,3 +250,100 @@ def test_debate_request_validation():
 
     with pytest.raises(ValidationError):
         DebateRequest(topic="Test", rounds=2, max_sources=6)
+
+
+def test_debate_session_start_reconnect_and_unknown_404():
+    """Verify POST /api/debate/start, reconnecting to GET /api/debate/events/{id}, and 404."""
+    seen_prompts: list[str] = []
+    fake_llm = FakeLLM(seen_prompts)
+
+    async def fake_search(topic: str, side: str, max_results: int = 3):
+        return []
+
+    async def run_flow():
+        main.DEBATE_RUNS.clear()
+        with patch.object(dg, "get_llm", return_value=fake_llm), patch.object(
+            dg, "asearch_web_sources", side_effect=fake_search
+        ):
+            transport = httpx.ASGITransport(app=main.app)
+            async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+                # 1. Unknown debate_id returns 404
+                r404 = await client.get("/api/debate/events/does-not-exist")
+                assert r404.status_code == 404
+
+                # 2. Start background debate
+                start_resp = await client.post(
+                    "/api/debate/start",
+                    json={"topic": "Should AI be open-source?", "rounds": 1, "web_search": False},
+                )
+                assert start_resp.status_code == 200
+                debate_id = start_resp.json()["debate_id"]
+
+                # 3. First SSE connection reads full stream to completion
+                events_1 = []
+                async with client.stream("GET", f"/api/debate/events/{debate_id}") as resp:
+                    assert resp.status_code == 200
+                    body_1 = (await resp.aread()).decode()
+                    for block in body_1.strip().split("\n\n"):
+                        lines = block.splitlines()
+                        ev = lines[0].replace("event: ", "")
+                        data = json.loads(lines[1].replace("data: ", ""))
+                        events_1.append((ev, data))
+
+                assert events_1[0][0] == "status"
+                assert any(ev == "message" and d["agent"] == "affirmative" for ev, d in events_1)
+                assert any(ev == "message" and d["agent"] == "negative" for ev, d in events_1)
+                assert any(ev == "verdict" for ev, _ in events_1)
+                assert events_1[-1] == ("done", {"status": "completed"})
+
+                # 4. Reconnecting (simulating browser refresh) replays all events cleanly
+                async with client.stream("GET", f"/api/debate/events/{debate_id}") as resp2:
+                    assert resp2.status_code == 200
+                    body_2 = (await resp2.aread()).decode()
+                    assert body_2 == body_1
+
+                # 5. Reconnecting with ?after=N replays only events from index N onward
+                async with client.stream("GET", f"/api/debate/events/{debate_id}?after={len(events_1) - 1}") as resp3:
+                    assert resp3.status_code == 200
+                    body_3 = (await resp3.aread()).decode()
+                    assert "event: done" in body_3
+                    assert "event: message" not in body_3
+
+    asyncio.run(run_flow())
+
+
+def test_debate_session_stop_cancels_background_task():
+    """Verify POST /api/debate/stop/{debate_id} cancels the running task and emits stopped."""
+
+    class SlowLLM:
+        async def ainvoke(self, messages):
+            await asyncio.sleep(10)
+            return SimpleNamespace(content="Should not finish")
+
+    async def run_stop_flow():
+        main.DEBATE_RUNS.clear()
+        with patch.object(dg, "get_llm", return_value=SlowLLM()):
+            transport = httpx.ASGITransport(app=main.app)
+            async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+                start_resp = await client.post(
+                    "/api/debate/start",
+                    json={"topic": "Slow topic", "rounds": 2, "web_search": False},
+                )
+                assert start_resp.status_code == 200
+                debate_id = start_resp.json()["debate_id"]
+
+                # Give background task a moment to enter SlowLLM.ainvoke
+                await asyncio.sleep(0.05)
+
+                stop_resp = await client.post(f"/api/debate/stop/{debate_id}")
+                assert stop_resp.status_code == 200
+                assert stop_resp.json() == {"status": "stopped"}
+
+                # Give task cancellation a tick to settle
+                await asyncio.sleep(0.05)
+                run = main.DEBATE_RUNS[debate_id]
+                assert run.status == "stopped"
+                assert run.events[-1] == ("done", {"status": "stopped"})
+                assert run.task is not None and run.task.done()
+
+    asyncio.run(run_stop_flow())

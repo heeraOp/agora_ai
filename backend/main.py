@@ -9,10 +9,12 @@ from __future__ import annotations
 
 import asyncio
 import json
-from typing import Any, AsyncGenerator
+import uuid
+from dataclasses import dataclass, field
+from typing import Any, AsyncGenerator, Literal
 
 import httpx
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, field_validator
@@ -22,7 +24,7 @@ from llm_provider import get_llm_config
 
 # Create the FastAPI application instance with title and metadata for Swagger docs (/docs).
 app = FastAPI(
-    title="Agora AI — Multi-Agent Debate Arena",
+    title="Cheirap – Multi-Agent Debate Arena",
     description="Beginner-friendly FastAPI + LangGraph backend for AI debates.",
     version="1.0.0",
 )
@@ -65,6 +67,24 @@ def format_sse(event: str, data: dict[str, Any]) -> str:
     """Format a Server-Sent Event frame (`event:` + `data:` + blank line)."""
     # SSE messages follow a simple text format: event name, JSON payload, and two newlines.
     return f"event: {event}\ndata: {json.dumps(data)}\n\n"
+
+
+@dataclass
+class DebateRun:
+    """Tracks a single background debate session so it survives browser refreshes."""
+
+    debate_id: str
+    status: Literal["running", "completed", "stopped", "error"] = "running"
+    # Every (event_name, data_dict) emitted so far, enabling full replay on reconnect.
+    events: list[tuple[str, dict[str, Any]]] = field(default_factory=list)
+    # `asyncio.Condition` lets SSE listeners sleep until a new event is appended.
+    condition: asyncio.Condition = field(default_factory=asyncio.Condition)
+    # Background `asyncio.Task` running LangGraph independently of any HTTP request.
+    task: asyncio.Task[Any] | None = None
+
+
+# In-memory registry of active and recently finished debate sessions keyed by `debate_id`.
+DEBATE_RUNS: dict[str, DebateRun] = {}
 
 
 @app.get("/api/health")
@@ -121,12 +141,11 @@ async def health_check() -> dict[str, Any]:
     }
 
 
-# `AsyncGenerator[str, None]` means this `async def` uses `yield` to stream strings asynchronously over time.
-async def debate_event_stream(
-    request: Request,
+# `AsyncGenerator[tuple[str, dict[str, Any]], None]` yields `(event_name, payload)` pairs for SSE.
+async def iter_debate_events(
     debate_req: DebateRequest,
-) -> AsyncGenerator[str, None]:
-    """Run the LangGraph debate workflow and yield SSE events as each agent finishes."""
+) -> AsyncGenerator[tuple[str, dict[str, Any]], None]:
+    """Run the LangGraph debate workflow and yield `(event, data)` tuples as each agent finishes."""
     # Create the starting state for Round 1 before running the LangGraph workflow.
     initial_state: DebateState = {
         "topic": debate_req.topic,
@@ -140,44 +159,28 @@ async def debate_event_stream(
     }
 
     # Affirmative always speaks first in Round 1, so tell the UI it is now "thinking".
-    yield format_sse(
-        "status",
-        {"agent": "affirmative", "status": "thinking", "round": 1},
-    )
+    yield ("status", {"agent": "affirmative", "status": "thinking", "round": 1})
 
     # `async for` iterates over chunks yielded asynchronously by LangGraph's `astream` generator.
     try:
         # `astream(..., stream_mode="updates")` yields `{node_name: state_delta}` after each node finishes.
         async for chunk in debate_graph.astream(initial_state, stream_mode="updates"):
-            # Stop immediately if the user closed the tab or clicked Stop.
-            if await request.is_disconnected():
-                break
-
             for node_name, update in chunk.items():
                 # 1. Affirmative finished -> send its message and mark Negative as thinking.
                 if node_name == "affirmative":
                     msg = update["messages"][-1]
-                    yield format_sse(
-                        "status",
-                        {"agent": "affirmative", "status": "idle", "round": msg["round"]},
-                    )
-                    yield format_sse("message", dict(msg))
-                    yield format_sse(
-                        "status",
-                        {"agent": "negative", "status": "thinking", "round": msg["round"]},
-                    )
+                    yield ("status", {"agent": "affirmative", "status": "idle", "round": msg["round"]})
+                    yield ("message", dict(msg))
+                    yield ("status", {"agent": "negative", "status": "thinking", "round": msg["round"]})
 
                 # 2. Negative finished -> send its message and mark either Affirmative (next round) or Judge as thinking.
                 elif node_name == "negative":
                     msg = update["messages"][-1]
-                    yield format_sse(
-                        "status",
-                        {"agent": "negative", "status": "idle", "round": msg["round"]},
-                    )
-                    yield format_sse("message", dict(msg))
+                    yield ("status", {"agent": "negative", "status": "idle", "round": msg["round"]})
+                    yield ("message", dict(msg))
 
                     if update.get("next_speaker") == "affirmative":
-                        yield format_sse(
+                        yield (
                             "status",
                             {
                                 "agent": "affirmative",
@@ -186,7 +189,7 @@ async def debate_event_stream(
                             },
                         )
                     else:
-                        yield format_sse(
+                        yield (
                             "status",
                             {
                                 "agent": "judge",
@@ -197,7 +200,7 @@ async def debate_event_stream(
 
                 # 3. Judge finished -> mark Judge idle and send the final structured verdict.
                 elif node_name == "judge":
-                    yield format_sse(
+                    yield (
                         "status",
                         {
                             "agent": "judge",
@@ -206,30 +209,137 @@ async def debate_event_stream(
                         },
                     )
                     if update.get("verdict"):
-                        yield format_sse("verdict", dict(update["verdict"]))
+                        yield ("verdict", dict(update["verdict"]))
 
         # Tell the frontend the debate stream finished cleanly.
-        if not await request.is_disconnected():
-            yield format_sse("done", {"status": "completed"})
+        yield ("done", {"status": "completed"})
 
-    # `asyncio.CancelledError` is raised by FastAPI/ASGI when the client aborts the HTTP stream (e.g. clicking Stop).
+    # `asyncio.CancelledError` is raised when the stream/task is cancelled; propagate it cleanly.
+    except asyncio.CancelledError:
+        raise
+    except (httpx.ConnectError, ConnectionError) as exc:
+        yield ("error", {"message": f"Failed to connect to LLM provider: {exc}"})
+    except (httpx.TimeoutException, TimeoutError):
+        yield ("error", {"message": "LLM request timed out. Please try again."})
+    except Exception as exc:  # noqa: BLE001
+        yield ("error", {"message": f"Debate error: {exc}"})
+
+
+# `AsyncGenerator[str, None]` means this `async def` uses `yield` to stream strings asynchronously over time.
+async def debate_event_stream(
+    request: Request,
+    debate_req: DebateRequest,
+) -> AsyncGenerator[str, None]:
+    """Stream SSE frames directly for `POST /api/debate/stream` (cancels if client disconnects)."""
+    try:
+        async for event_name, data in iter_debate_events(debate_req):
+            # Stop immediately if the user closed the tab or clicked Stop.
+            if await request.is_disconnected():
+                break
+            yield format_sse(event_name, data)
     except asyncio.CancelledError:
         return
-    except (httpx.ConnectError, ConnectionError) as exc:
-        yield format_sse(
-            "error",
-            {"message": f"Failed to connect to LLM provider: {exc}"},
-        )
-    except (httpx.TimeoutException, TimeoutError):
-        yield format_sse(
-            "error",
-            {"message": "LLM request timed out. Please try again."},
-        )
-    except Exception as exc:  # noqa: BLE001
-        yield format_sse(
-            "error",
-            {"message": f"Debate error: {exc}"},
-        )
+
+
+async def _run_debate_background(run: DebateRun, debate_req: DebateRequest) -> None:
+    """Execute the LangGraph debate in the background and append events to `run.events`."""
+    try:
+        async for event_name, data in iter_debate_events(debate_req):
+            async with run.condition:
+                run.events.append((event_name, data))
+                if event_name == "done":
+                    run.status = "completed"
+                elif event_name == "error":
+                    run.status = "error"
+                # Wake up any SSE clients waiting on `run.condition.wait()`.
+                run.condition.notify_all()
+    except asyncio.CancelledError:
+        # If cancelled by `/api/debate/stop/{debate_id}`, ensure status & done event are recorded.
+        async with run.condition:
+            if run.status == "running":
+                run.status = "stopped"
+                run.events.append(("done", {"status": "stopped"}))
+            run.condition.notify_all()
+
+
+@app.post("/api/debate/start")
+async def start_debate_session(debate_req: DebateRequest) -> dict[str, str]:
+    """Start a debate in the background so it survives browser refreshes, returning `{debate_id}`."""
+    debate_id = str(uuid.uuid4())
+    run = DebateRun(debate_id=debate_id)
+    DEBATE_RUNS[debate_id] = run
+    # `asyncio.create_task` schedules the coroutine on the event loop independently of this HTTP request.
+    run.task = asyncio.create_task(_run_debate_background(run, debate_req))
+    return {"debate_id": debate_id}
+
+
+@app.get("/api/debate/events/{debate_id}")
+async def stream_debate_session_events(
+    request: Request,
+    debate_id: str,
+    after: int = Query(default=0, ge=0, description="Replay events starting after this 0-based index."),
+) -> StreamingResponse:
+    """Replay past SSE events for `debate_id` and stream new ones live without cancelling on disconnect."""
+    run = DEBATE_RUNS.get(debate_id)
+    if run is None:
+        raise HTTPException(status_code=404, detail=f"Debate session '{debate_id}' not found.")
+
+    async def session_event_generator() -> AsyncGenerator[str, None]:
+        idx = after
+        while True:
+            if await request.is_disconnected():
+                # Closing the HTTP stream does NOT cancel `run.task`; the debate keeps running!
+                break
+
+            async with run.condition:
+                # Wait for new events while the debate is still running (1s timeout lets us check disconnects).
+                if idx >= len(run.events) and run.status == "running":
+                    try:
+                        await asyncio.wait_for(run.condition.wait(), timeout=1.0)
+                    except asyncio.TimeoutError:
+                        continue
+
+                batch = run.events[idx:]
+                current_status = run.status
+
+            terminal_seen = False
+            for event_name, data in batch:
+                yield format_sse(event_name, data)
+                idx += 1
+                if event_name in ("done", "error"):
+                    terminal_seen = True
+
+            if terminal_seen or (idx >= len(run.events) and current_status != "running"):
+                break
+
+    return StreamingResponse(
+        session_event_generator(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )
+
+
+@app.post("/api/debate/stop/{debate_id}")
+async def stop_debate_session(debate_id: str) -> dict[str, str]:
+    """Stop an active background debate session and notify any connected SSE listeners."""
+    run = DEBATE_RUNS.get(debate_id)
+    if run is None:
+        raise HTTPException(status_code=404, detail=f"Debate session '{debate_id}' not found.")
+
+    async with run.condition:
+        if run.status == "running":
+            run.status = "stopped"
+            run.events.append(("done", {"status": "stopped"}))
+        run.condition.notify_all()
+
+    if run.task is not None and not run.task.done():
+        run.task.cancel()
+
+    return {"status": "stopped"}
 
 
 # `StreamingResponse` keeps the HTTP response open and flushes each yielded SSE chunk immediately as `text/event-stream`.

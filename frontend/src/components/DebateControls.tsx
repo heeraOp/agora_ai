@@ -98,12 +98,12 @@ export function DebateControls({
       {/* 1. Compact Editorial Header Bar */}
       <header className="border-b border-[#d6d3cd] bg-[#f8f7f4]">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
-          {/* Left: Temple/Pillar Icon + Serif Uppercase AGORA AI + Subtitle */}
+          {/* Left: Temple/Pillar Icon + Serif Cheirap + Subtitle */}
           <div className="flex items-center gap-3 text-gray-900">
             <Landmark className="h-6 w-6 shrink-0 text-gray-800" strokeWidth={1.6} />
             <div>
               <h1 className="font-serif text-lg font-bold tracking-wider uppercase text-gray-900 leading-tight">
-                AGORA AI
+                Cheirap
               </h1>
               <p className="text-xs text-gray-600">
                 Multi-Agent Debate Arena — Where AI Agents Challenge Ideas.

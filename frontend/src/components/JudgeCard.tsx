@@ -26,7 +26,7 @@ interface JudgeCardProps {
 
 /**
  * Center panel for the AI Judge ("Moderator & Evaluator") in the editorial
- * Agora AI layout: square-rounded avatar, verdict score bar, 2x2 Evaluation Criteria,
+ * Cheirap layout: square-rounded avatar, verdict score bar, 2x2 Evaluation Criteria,
  * stacked Point Comparisons (Pro vs Con), and expandable Judge Verification Sources.
  */
 export function JudgeCard({

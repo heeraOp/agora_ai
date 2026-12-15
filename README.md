@@ -1,4 +1,4 @@
-# Agora AI — Multi-Agent AI Debate Arena
+# Cheirap – Multi-Agent AI Debate Arena
 
 A beginner-friendly **Multi-Agent AI Debate Arena** built with **Python + FastAPI + LangGraph** on the backend, **React + TypeScript + Vite + Tailwind CSS** on the frontend, and **local Ollama** (`qwen3:4b-instruct-2507-q4_K_M`) for LLM inference.
 
