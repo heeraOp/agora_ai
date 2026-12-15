@@ -3,6 +3,7 @@ import {
   ChevronDown,
   Globe,
   Landmark,
+  Lock,
   MessageSquare,
   Play,
   RefreshCw,
@@ -59,6 +60,11 @@ export function DebateControls({
 }: DebateControlsProps) {
   // Coerce `health?.ollama_connected` (boolean | undefined) into a strict boolean
   const isOllamaConnected = Boolean(health?.ollama_connected);
+  const isNvidia =
+    health?.provider === 'nvidia' ||
+    Boolean(health?.model?.toLowerCase().startsWith('nvidia/'));
+  const providerLabel = isNvidia ? 'NVIDIA' : 'Ollama';
+  const isModelLocked = Boolean(isDebating || health?.session_locked);
 
   // Local UI state for opening/closing the Web Search dropdown menu
   const [searchMenuOpen, setSearchMenuOpen] = useState(false);
@@ -113,10 +119,14 @@ export function DebateControls({
 
           {/* Right: Crisp Rectangular Bordered Pills */}
           <div className="flex flex-wrap items-center gap-2">
-            {/* Ollama Connection Pill */}
+            {/* Ollama / NVIDIA Connection Pill */}
             <div
               className="flex items-center gap-2 rounded-sm border border-[#d6d3cd] bg-white px-2.5 py-1 text-xs text-gray-700"
-              title={health?.error ?? health?.ollama_url ?? 'Backend status'}
+              title={
+                isModelLocked
+                  ? 'Model locked during active session'
+                  : (health?.error ?? health?.ollama_url ?? 'Backend status')
+              }
             >
               <span
                 className={`h-2 w-2 rounded-full ${
@@ -131,9 +141,15 @@ export function DebateControls({
                 {healthLoading
                   ? 'Checking...'
                   : isOllamaConnected
-                    ? `Ollama: ${health?.model || 'Connected'}`
-                    : 'Ollama Disconnected'}
+                    ? `${providerLabel}: ${health?.model || 'Connected'}`
+                    : `${providerLabel} Disconnected`}
               </span>
+              {isModelLocked && (
+                <Lock
+                  className="h-3 w-3 shrink-0 text-gray-500"
+                  aria-label="Model locked during active session"
+                />
+              )}
               <button
                 type="button"
                 onClick={onRefreshHealth}

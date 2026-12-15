@@ -347,3 +347,138 @@ def test_debate_session_stop_cancels_background_task():
                 assert run.task is not None and run.task.done()
 
     asyncio.run(run_stop_flow())
+
+
+def test_nvidia_provider_configuration(monkeypatch):
+    """Verify get_llm() supports LLM_PROVIDER=nvidia with a key and raises ValueError without one."""
+    from langchain_nvidia_ai_endpoints import ChatNVIDIA
+    import llm_provider
+
+    monkeypatch.setenv("LLM_PROVIDER", "nvidia")
+    monkeypatch.delenv("NVIDIA_API_KEY", raising=False)
+    monkeypatch.delenv("NVIDIA_MODEL", raising=False)
+
+    with pytest.raises(ValueError, match="NVIDIA_API_KEY is missing"):
+        llm_provider.get_llm()
+
+    monkeypatch.setenv("NVIDIA_API_KEY", "nvapi-test-key")
+    model = llm_provider.get_llm(temperature=0.5)
+    assert isinstance(model, ChatNVIDIA)
+    assert model.model == "nvidia/nemotron-3-ultra-550b-a55b"
+
+
+def test_health_endpoint_reflects_active_provider(monkeypatch):
+    """Verify /api/health and /health report active provider for nvidia and ollama."""
+    from fastapi.testclient import TestClient
+
+    client = TestClient(main.app)
+
+    # NVIDIA with key
+    monkeypatch.setenv("LLM_PROVIDER", "nvidia")
+    monkeypatch.setenv("NVIDIA_API_KEY", "nvapi-test-key")
+    monkeypatch.delenv("NVIDIA_MODEL", raising=False)
+    r1 = client.get("/api/health")
+    assert r1.status_code == 200
+    assert r1.json()["provider"] == "nvidia"
+    assert r1.json()["status"] == "ok"
+    assert r1.json()["ollama_connected"] is True
+    assert r1.json()["model"] == "nvidia/nemotron-3-ultra-550b-a55b"
+    assert r1.json()["error"] is None
+
+    # NVIDIA without key
+    monkeypatch.delenv("NVIDIA_API_KEY", raising=False)
+    r2 = client.get("/health")
+    assert r2.status_code == 200
+    assert r2.json()["provider"] == "nvidia"
+    assert r2.json()["status"] == "error"
+    assert r2.json()["ollama_connected"] is False
+    assert r2.json()["error"] == "NVIDIA_API_KEY is missing in .env"
+
+    # Ollama default includes provider: "ollama"
+    monkeypatch.setenv("LLM_PROVIDER", "ollama")
+    r3 = client.get("/api/health")
+    assert r3.status_code == 200
+    assert r3.json()["provider"] == "ollama"
+    assert r3.json()["session_locked"] is False
+
+
+def test_mid_debate_env_change_does_not_swap_model(monkeypatch):
+    """Verify pinned llm_config keeps the model/provider locked for all nodes & /api/health mid-debate."""
+    import llm_provider
+
+    # Start with Ollama + a specific model
+    monkeypatch.setenv("LLM_PROVIDER", "ollama")
+    monkeypatch.setenv("OLLAMA_MODEL", "qwen3:4b-instruct-2507-q4_K_M")
+    pinned = llm_provider.get_llm_config()
+
+    observed_models: list[str] = []
+
+    class RecordingLLM:
+        def __init__(self, model_name: str, is_judge: bool = False) -> None:
+            self.model_name = model_name
+            self.is_judge = is_judge
+
+        async def ainvoke(self, messages):
+            observed_models.append(self.model_name)
+            sys_prompt = str(messages[0].content)
+            if "AI Debate Judge" in sys_prompt:
+                return SimpleNamespace(
+                    content=(
+                        '{"winner": "Affirmative", "affirmative_score": 80, '
+                        '"negative_score": 70, "reasoning": "Locked.", '
+                        '"affirmative_feedback": "Good.", "negative_feedback": "Good."}'
+                    )
+                )
+            # Simulate someone mutating env vars right after the first node runs!
+            monkeypatch.setenv("LLM_PROVIDER", "nvidia")
+            monkeypatch.setenv("NVIDIA_API_KEY", "nvapi-other-key")
+            monkeypatch.setenv("NVIDIA_MODEL", "nvidia/other-model")
+            monkeypatch.setenv("OLLAMA_MODEL", "some-other-ollama-model")
+            return SimpleNamespace(content="Argument text")
+
+    def fake_get_llm(temperature: float = 0.7, config=None):
+        resolved = config or llm_provider.get_llm_config()
+        model_name = resolved.nvidia_model if resolved.provider == "nvidia" else resolved.ollama_model
+        return RecordingLLM(model_name)
+
+    initial_state: dg.DebateState = {
+        "topic": "Should AI be open-source?",
+        "max_rounds": 1,
+        "current_round": 1,
+        "web_search": False,
+        "max_sources": 3,
+        "messages": [],
+        "next_speaker": "affirmative",
+        "verdict": None,
+        "llm_config": pinned,
+    }
+
+    with patch.object(dg, "get_llm", side_effect=fake_get_llm):
+        asyncio.run(dg.debate_graph.ainvoke(initial_state))
+
+    # All 3 nodes (affirmative, negative, judge) must have used the pinned Ollama model
+    assert observed_models == [
+        "qwen3:4b-instruct-2507-q4_K_M",
+        "qwen3:4b-instruct-2507-q4_K_M",
+        "qwen3:4b-instruct-2507-q4_K_M",
+    ]
+
+    # Also verify /api/health reports session_locked=True with the pinned config while a run is active
+    from fastapi.testclient import TestClient
+
+    main.DEBATE_RUNS.clear()
+    main.DEBATE_RUNS["active-run"] = main.DebateRun(
+        debate_id="active-run",
+        status="running",
+        llm_config=pinned,
+    )
+    try:
+        client = TestClient(main.app)
+        resp = client.get("/api/health")
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["session_locked"] is True
+        assert data["provider"] == "ollama"
+        assert data["model"] == "qwen3:4b-instruct-2507-q4_K_M"
+    finally:
+        main.DEBATE_RUNS.clear()

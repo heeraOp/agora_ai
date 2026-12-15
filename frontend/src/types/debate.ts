@@ -25,9 +25,11 @@ export interface DebateSource {
 // `string | null` is a nullable union type: `error` can be a string or explicitly `null`.
 export interface HealthStatus {
   status: string; // Overall backend status (e.g., "ok")
+  provider?: string; // Active LLM provider ("ollama" or "nvidia")
   model: string; // Name of the LLM model currently configured
   ollama_url: string; // URL where Ollama is running
-  ollama_connected: boolean; // True if the backend can reach Ollama
+  ollama_connected: boolean; // True if the backend can reach the active provider
+  session_locked?: boolean; // True when a running debate has pinned the active model
   error: string | null; // Optional error message if connection failed
 }
 

@@ -177,6 +177,9 @@ export function useDebate(options: UseDebateOptions = {}): UseDebateReturn {
   const verdictRef = useRef(verdict);
   verdictRef.current = verdict;
 
+  const isDebatingRef = useRef(isDebating);
+  isDebatingRef.current = isDebating;
+
   // Persist `{ debateId, isDebating, messages, currentRound, verdict }` to sessionStorage
   useEffect(() => {
     if (
@@ -207,7 +210,17 @@ export function useDebate(options: UseDebateOptions = {}): UseDebateReturn {
         throw new Error(`Health check failed (${response.status})`);
       }
       const data: HealthStatus = await response.json();
-      setHealth(data);
+      setHealth((prev) => {
+        // Do not overwrite the session's locked model/provider while a debate is active
+        if (isDebatingRef.current && prev?.model) {
+          return {
+            ...data,
+            model: prev.model,
+            provider: prev.provider,
+          };
+        }
+        return data;
+      });
     } catch (err) {
       const message =
         err instanceof Error ? err.message : 'Unable to reach backend';

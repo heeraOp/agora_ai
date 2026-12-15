@@ -26,7 +26,7 @@ load_dotenv()
 # Default connection settings used when environment variables are not set.
 DEFAULT_OLLAMA_BASE_URL = "http://localhost:11434"
 DEFAULT_OLLAMA_MODEL = "qwen3:4b-instruct-2507-q4_K_M"
-DEFAULT_NVIDIA_MODEL = "meta/llama-3.1-70b-instruct"
+DEFAULT_NVIDIA_MODEL = "nvidia/nemotron-3-ultra-550b-a55b"
 
 
 # `@dataclass(frozen=True)` auto-generates `__init__` and `__repr__`, and `frozen=True` makes fields read-only after creation.
@@ -54,11 +54,12 @@ def get_llm_config() -> LLMConfig:
 
 
 # `-> BaseChatModel` is a Python type hint: this function returns any LangChain chat model (Ollama, NVIDIA, etc.).
-def get_llm(temperature: float = 0.5) -> BaseChatModel:
-    """Return a configured LangChain chat model for the active provider.
+def get_llm(temperature: float = 0.5, config: LLMConfig | None = None) -> BaseChatModel:
+    """Return a configured LangChain chat model for the active (or pinned) provider.
 
     Args:
         temperature: Sampling temperature (higher = more creative, lower = more deterministic).
+        config: Optional pre-snapshotted `LLMConfig` to pin a session's provider/model.
 
     Returns:
         A LangChain `BaseChatModel` instance ready for `.invoke()` or `.ainvoke()`.
@@ -66,11 +67,9 @@ def get_llm(temperature: float = 0.5) -> BaseChatModel:
     Raises:
         ValueError: If an unsupported provider is selected or `nvidia` is selected
             without `NVIDIA_API_KEY`.
-        NotImplementedError: If `nvidia` is selected with a key but the optional
-            `langchain-nvidia-ai-endpoints` package is not yet wired up.
     """
-    # Read the current settings from environment variables / .env.
-    config = get_llm_config()
+    # Use the pinned config if provided; otherwise read the current settings from env / .env.
+    config = config or get_llm_config()
 
     # Option 1: Local Ollama (default). Connects to the Ollama server on your machine.
     if config.provider == "ollama":
@@ -80,7 +79,7 @@ def get_llm(temperature: float = 0.5) -> BaseChatModel:
             temperature=temperature,
         )
 
-    # Option 2: NVIDIA NIM API (prepared for future use).
+    # Option 2: NVIDIA NIM API.
     if config.provider == "nvidia":
         # Stop early with a clear message if the user picked "nvidia" without a key.
         if not config.nvidia_api_key:
@@ -90,19 +89,13 @@ def get_llm(temperature: float = 0.5) -> BaseChatModel:
                 "LLM_PROVIDER=ollama to use local Ollama."
             )
 
-        # Future NVIDIA NIM integration placeholder:
-        # 1. Add `langchain-nvidia-ai-endpoints` to backend/requirements.txt
-        # 2. Uncomment and return:
-        #    from langchain_nvidia_ai_endpoints import ChatNVIDIA
-        #    return ChatNVIDIA(
-        #        model=config.nvidia_model,
-        #        api_key=config.nvidia_api_key,
-        #        temperature=temperature,
-        #    )
-        raise NotImplementedError(
-            "NVIDIA API provider is a placeholder for future integration. "
-            "Install `langchain-nvidia-ai-endpoints` and enable ChatNVIDIA in "
-            "backend/llm_provider.py, or set LLM_PROVIDER=ollama."
+        # Import lazily so Ollama-only setups stay fast and clean.
+        from langchain_nvidia_ai_endpoints import ChatNVIDIA
+
+        return ChatNVIDIA(
+            model=config.nvidia_model,
+            api_key=config.nvidia_api_key,
+            temperature=temperature,
         )
 
     raise ValueError(

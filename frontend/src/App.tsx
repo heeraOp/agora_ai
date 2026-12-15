@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { AgentCard } from './components/AgentCard';
 import { DebateControls } from './components/DebateControls';
 import { JudgeCard } from './components/JudgeCard';
@@ -25,6 +25,10 @@ function formatVerdictSpeech(verdict: DebateVerdict): string {
   ).toFixed(1)} out of 10. ${verdict.reasoning}`;
 }
 
+const DEFAULT_TOPIC = 'Should artificial intelligence development be open-source?';
+const TOPIC_STORAGE_KEY = 'cheirap_debate_topic_v1';
+const ROUNDS_STORAGE_KEY = 'cheirap_debate_rounds_v1';
+
 /**
  * Root component for the Cheirap Debate Arena.
  * Connects the debate SSE stream (useDebate) with sequential speech output (useSpeech)
@@ -32,13 +36,47 @@ function formatVerdictSpeech(verdict: DebateVerdict): string {
  * transcript & verdict section.
  */
 export function App() {
-  // Controlled form state for the debate topic, rounds (default 3), and web search settings
-  const [topic, setTopic] = useState(
-    'Should artificial intelligence development be open-source?'
-  );
-  const [rounds, setRounds] = useState(3);
+  // Controlled form state for the debate topic, rounds (default 3), and web search settings.
+  // Lazy initializers restore topic & rounds from sessionStorage across page refreshes.
+  const [topic, setTopic] = useState<string>(() => {
+    try {
+      const saved = window.sessionStorage.getItem(TOPIC_STORAGE_KEY);
+      return saved !== null ? saved : DEFAULT_TOPIC;
+    } catch {
+      return DEFAULT_TOPIC;
+    }
+  });
+  const [rounds, setRounds] = useState<number>(() => {
+    try {
+      const saved = window.sessionStorage.getItem(ROUNDS_STORAGE_KEY);
+      if (saved === null) return 3;
+      const parsed = Number.parseInt(saved, 10);
+      if (Number.isNaN(parsed)) return 3;
+      return Math.min(5, Math.max(1, parsed));
+    } catch {
+      return 3;
+    }
+  });
   const [webSearch, setWebSearch] = useState(true);
   const [maxSources, setMaxSources] = useState(3);
+
+  // Persist topic to sessionStorage whenever it changes
+  useEffect(() => {
+    try {
+      window.sessionStorage.setItem(TOPIC_STORAGE_KEY, topic);
+    } catch {
+      // Ignore storage quota or private-mode errors
+    }
+  }, [topic]);
+
+  // Persist rounds to sessionStorage whenever it changes
+  useEffect(() => {
+    try {
+      window.sessionStorage.setItem(ROUNDS_STORAGE_KEY, String(rounds));
+    } catch {
+      // Ignore storage quota or private-mode errors
+    }
+  }, [rounds]);
 
   // Manage queued browser text-to-speech
   const speech = useSpeech();

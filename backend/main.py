@@ -20,7 +20,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, field_validator
 
 from debate_graph import DebateState, debate_graph
-from llm_provider import get_llm_config
+from llm_provider import LLMConfig, get_llm_config
 
 # Create the FastAPI application instance with title and metadata for Swagger docs (/docs).
 app = FastAPI(
@@ -81,6 +81,8 @@ class DebateRun:
     condition: asyncio.Condition = field(default_factory=asyncio.Condition)
     # Background `asyncio.Task` running LangGraph independently of any HTTP request.
     task: asyncio.Task[Any] | None = None
+    # Snapshot of the LLM provider/model when the debate started so it cannot change mid-session.
+    llm_config: LLMConfig = field(default_factory=get_llm_config)
 
 
 # In-memory registry of active and recently finished debate sessions keyed by `debate_id`.
@@ -91,18 +93,35 @@ DEBATE_RUNS: dict[str, DebateRun] = {}
 @app.get("/health")
 async def health_check() -> dict[str, Any]:
     """Check if local Ollama is reachable and the configured model is available."""
-    # Read provider settings so we know which Ollama URL and model to check.
-    config = get_llm_config()
+    # If any debate session is currently running, lock health reporting to its pinned model/provider.
+    active_run = next((r for r in DEBATE_RUNS.values() if r.status == "running"), None)
+    session_locked = active_run is not None
+    config = active_run.llm_config if active_run is not None else get_llm_config()
     ollama_connected = False
     error: str | None = None
 
-    # If the user switched to another provider (like NVIDIA), skip the Ollama check.
-    if config.provider != "ollama":
+    # If the user switched to NVIDIA NIM, report key readiness without requiring local Ollama.
+    if config.provider == "nvidia":
+        has_key = bool(config.nvidia_api_key)
         return {
-            "status": "ok",
+            "status": "ok" if has_key else "error",
+            "provider": "nvidia",
             "model": config.nvidia_model,
             "ollama_url": config.ollama_base_url,
+            "ollama_connected": has_key,
+            "session_locked": session_locked,
+            "error": None if has_key else "NVIDIA_API_KEY is missing in .env",
+        }
+
+    # If the user switched to another unknown provider, report it cleanly.
+    if config.provider != "ollama":
+        return {
+            "status": "error",
+            "provider": config.provider,
+            "model": config.ollama_model,
+            "ollama_url": config.ollama_base_url,
             "ollama_connected": False,
+            "session_locked": session_locked,
             "error": f"Active provider is '{config.provider}', not 'ollama'.",
         }
 
@@ -134,9 +153,11 @@ async def health_check() -> dict[str, Any]:
 
     return {
         "status": "ok",
+        "provider": "ollama",
         "model": config.ollama_model,
         "ollama_url": config.ollama_base_url,
         "ollama_connected": ollama_connected,
+        "session_locked": session_locked,
         "error": error,
     }
 
@@ -144,8 +165,11 @@ async def health_check() -> dict[str, Any]:
 # `AsyncGenerator[tuple[str, dict[str, Any]], None]` yields `(event_name, payload)` pairs for SSE.
 async def iter_debate_events(
     debate_req: DebateRequest,
+    pinned_config: LLMConfig | None = None,
 ) -> AsyncGenerator[tuple[str, dict[str, Any]], None]:
     """Run the LangGraph debate workflow and yield `(event, data)` tuples as each agent finishes."""
+    # Snapshot the LLM configuration once at debate start so mid-session env edits cannot swap models.
+    session_config = pinned_config or get_llm_config()
     # Create the starting state for Round 1 before running the LangGraph workflow.
     initial_state: DebateState = {
         "topic": debate_req.topic,
@@ -156,6 +180,7 @@ async def iter_debate_events(
         "messages": [],
         "next_speaker": "affirmative",
         "verdict": None,
+        "llm_config": session_config,
     }
 
     # Affirmative always speaks first in Round 1, so tell the UI it is now "thinking".
@@ -244,7 +269,7 @@ async def debate_event_stream(
 async def _run_debate_background(run: DebateRun, debate_req: DebateRequest) -> None:
     """Execute the LangGraph debate in the background and append events to `run.events`."""
     try:
-        async for event_name, data in iter_debate_events(debate_req):
+        async for event_name, data in iter_debate_events(debate_req, pinned_config=run.llm_config):
             async with run.condition:
                 run.events.append((event_name, data))
                 if event_name == "done":

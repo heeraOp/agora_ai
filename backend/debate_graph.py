@@ -35,12 +35,12 @@ import json
 import re
 import uuid
 from datetime import datetime, timezone
-from typing import Any, Literal, TypedDict
+from typing import Any, Literal, NotRequired, TypedDict
 
 from langchain_core.messages import HumanMessage, SystemMessage
 from langgraph.graph import END, StateGraph
 
-from llm_provider import get_llm
+from llm_provider import LLMConfig, get_llm
 from web_search import asearch_web_sources
 
 
@@ -103,6 +103,7 @@ class DebateState(TypedDict):
     messages: list[DebateMessage]  # Full chronological history of arguments so far
     next_speaker: Literal["affirmative", "negative", "judge", "end"]  # Tracks who goes next
     verdict: DebateVerdict | None  # Starts as None; filled in at the end by judge_node
+    llm_config: NotRequired[LLMConfig | None]  # Pinned provider/model snapshot for the whole session
 
 
 AFFIRMATIVE_SYSTEM_PROMPT = """You are the Affirmative (Pro) debater in a structured formal debate.
@@ -377,8 +378,8 @@ def parse_judge_verdict(
 
 async def affirmative_node(state: DebateState) -> dict[str, Any]:
     """Node 1: Affirmative agent argues IN FAVOUR of the topic for the current round."""
-    # Ask our provider factory for a chat model (creative temperature 0.7 for debating).
-    llm = get_llm(temperature=0.7)
+    # Ask our provider factory for a chat model using the session's pinned config (if any).
+    llm = get_llm(temperature=0.7, config=state.get("llm_config"))
     # Turn the list of previous messages into plain text so the LLM can read the debate so far.
     transcript = _format_transcript(state["messages"])
 
@@ -433,7 +434,7 @@ async def affirmative_node(state: DebateState) -> dict[str, Any]:
 
 async def negative_node(state: DebateState) -> dict[str, Any]:
     """Node 2: Negative agent argues AGAINST the topic and rebuts Affirmative."""
-    llm = get_llm(temperature=0.7)
+    llm = get_llm(temperature=0.7, config=state.get("llm_config"))
     transcript = _format_transcript(state["messages"])
 
     # Optionally fetch real web sources for Negative before invoking the LLM.
@@ -493,7 +494,7 @@ async def negative_node(state: DebateState) -> dict[str, Any]:
 async def judge_node(state: DebateState) -> dict[str, Any]:
     """Node 3: Impartial Judge fact-checks both sides and returns a structured JSON verdict."""
     # Lower temperature helps the Judge produce consistent, valid JSON.
-    llm = get_llm(temperature=0.2)
+    llm = get_llm(temperature=0.2, config=state.get("llm_config"))
     transcript = _format_transcript(state["messages"])
 
     # Optionally fetch neutral verification sources so the Judge can fact-check both sides.
