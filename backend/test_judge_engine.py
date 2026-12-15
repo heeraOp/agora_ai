@@ -362,3 +362,107 @@ def test_judge_node_transport_errors_are_bounded_and_raise():
 
     assert llm.calls == dg.MAX_JUDGE_TRANSPORT_RETRIES
     assert "transport error" in str(exc_info.value).lower()
+
+
+def test_invoke_judge_llm_streams_chunks_when_supported():
+    """Verify _invoke_judge_llm consumes streaming chunks to avoid idle socket read timeouts."""
+    class StreamingLLM:
+        async def astream(self, messages):
+            yield SimpleNamespace(content='{"winner": ', response_metadata={})
+            yield SimpleNamespace(content='"Affirmative"}', response_metadata={"finish_reason": "stop"})
+
+    raw, meta = asyncio.run(dg._invoke_judge_llm(StreamingLLM(), []))
+    assert raw == '{"winner": "Affirmative"}'
+    assert meta["finish_reason"] == "stop"
+
+
+def test_retry_judge_for_existing_session_succeeds():
+    """POST /api/debate/retry-judge/{id} re-runs only judge_node on an errored session."""
+    from fastapi.testclient import TestClient
+
+    debate_id = "retry-session-1"
+    run = main.DebateRun(
+        debate_id=debate_id,
+        status="error",
+        events=[
+            ("message", {"id": "m1", "agent": "affirmative", "round": 1, "content": "Pro case."}),
+            ("message", {"id": "m2", "agent": "negative", "round": 1, "content": "Con case."}),
+            ("error", {"message": "Judge evaluation failed: Timeout on reading data from socket"}),
+        ],
+        debate_state={
+            "topic": "Should AI be open-source?",
+            "max_rounds": 1,
+            "current_round": 1,
+            "web_search": False,
+            "max_sources": 3,
+            "messages": [
+                {"id": "m1", "agent": "affirmative", "agent_name": "Affirmative (Pro)", "role": "Pro", "round": 1, "content": "Pro case.", "sources": [], "timestamp": "2026-12-15T00:00:00Z"},
+                {"id": "m2", "agent": "negative", "agent_name": "Negative (Con)", "role": "Con", "round": 1, "content": "Con case.", "sources": [], "timestamp": "2026-12-15T00:00:01Z"},
+            ],
+            "next_speaker": "judge",
+            "verdict": None,
+        },
+    )
+    main.DEBATE_RUNS[debate_id] = run
+
+    fake_verdict = dg.parse_judge_verdict(
+        _judge_json(_rubric(22, 22, 18, 13, 9, 5), _rubric(17, 17, 15, 11, 8, 4))
+    )
+
+    async def fake_judge_node(state):
+        return {"verdict": fake_verdict, "next_speaker": "end"}
+
+    try:
+        with patch.object(main, "judge_node", side_effect=fake_judge_node):
+            client = TestClient(main.app)
+            resp = client.post(f"/api/debate/retry-judge/{debate_id}")
+            assert resp.status_code == 200
+            payload = resp.json()
+            assert payload["debate_id"] == debate_id
+            assert payload["after"] == 2
+
+            with client.stream("GET", f"/api/debate/events/{debate_id}?after={payload['after']}") as stream:
+                body = "".join(stream.iter_text())
+            assert "event: verdict" in body
+            assert "event: done" in body
+            assert "event: error" not in body
+    finally:
+        main.DEBATE_RUNS.pop(debate_id, None)
+
+
+def test_retry_judge_stateless_fallback_succeeds():
+    """POST /api/debate/retry-judge works even when the prior session ID is not in memory."""
+    from fastapi.testclient import TestClient
+
+    fake_verdict = dg.parse_judge_verdict(
+        _judge_json(_rubric(16, 16, 14, 10, 7, 4), _rubric(23, 22, 18, 14, 9, 5))
+    )
+
+    async def fake_judge_node(state):
+        return {"verdict": fake_verdict, "next_speaker": "end"}
+
+    with patch.object(main, "judge_node", side_effect=fake_judge_node):
+        client = TestClient(main.app)
+        resp = client.post(
+            "/api/debate/retry-judge",
+            json={
+                "topic": "Should AI be open-source?",
+                "rounds": 1,
+                "messages": [
+                    {"id": "m1", "agent": "affirmative", "agent_name": "Affirmative (Pro)", "role": "Pro", "round": 1, "content": "Pro.", "sources": [], "timestamp": "2026-12-15T00:00:00Z"},
+                    {"id": "m2", "agent": "negative", "agent_name": "Negative (Con)", "role": "Con", "round": 1, "content": "Con.", "sources": [], "timestamp": "2026-12-15T00:00:01Z"},
+                ],
+                "web_search": False,
+                "max_sources": 3,
+            },
+        )
+        assert resp.status_code == 200
+        data = resp.json()
+        debate_id = data["debate_id"]
+        try:
+            with client.stream("GET", f"/api/debate/events/{debate_id}?after={data['after']}") as stream:
+                body = "".join(stream.iter_text())
+            assert "event: verdict" in body
+            assert '"Negative"' in body
+        finally:
+            main.DEBATE_RUNS.pop(debate_id, None)

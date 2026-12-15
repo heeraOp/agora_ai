@@ -38,9 +38,16 @@ interface UseDebateReturn {
   researchStatus: ResearchStatus | null;
   topicBrief: TopicBrief | null;
   error: string | null;
+  canRetryJudge: boolean;
   refreshHealth: () => Promise<void>;
   switchProvider: (provider: 'ollama' | 'nvidia') => Promise<void>;
   startDebate: (
+    topic: string,
+    rounds: number,
+    webSearch?: boolean,
+    maxSources?: number
+  ) => Promise<void>;
+  retryJudge: (
     topic: string,
     rounds: number,
     webSearch?: boolean,
@@ -319,13 +326,14 @@ export function useDebate(options: UseDebateOptions = {}): UseDebateReturn {
 
   // Opens an SSE stream on GET /api/debate/events/{id} and processes events until done or aborted
   const connectToEventStream = useCallback(
-    async (id: string) => {
+    async (id: string, afterIndex = 0) => {
       abortControllerRef.current?.abort();
       const controller = new AbortController();
       abortControllerRef.current = controller;
 
       try {
-        const response = await fetch(`${API_BASE_URL}/api/debate/events/${id}`, {
+        const query = afterIndex > 0 ? `?after=${afterIndex}` : '';
+        const response = await fetch(`${API_BASE_URL}/api/debate/events/${id}${query}`, {
           method: 'GET',
           signal: controller.signal,
         });
@@ -519,6 +527,78 @@ export function useDebate(options: UseDebateOptions = {}): UseDebateReturn {
     [connectToEventStream]
   );
 
+  // Retries ONLY the Judge evaluation on the existing transcript without re-running debate rounds
+  const retryJudge = useCallback(
+    async (
+      topic: string,
+      rounds: number,
+      webSearch = true,
+      maxSources = 3
+    ) => {
+      if (isDebatingRef.current || messagesRef.current.length === 0) return;
+
+      setError(null);
+      setVerdict(null);
+      setIsDebating(true);
+      setAgentStatuses({
+        affirmative: 'idle',
+        negative: 'idle',
+        judge: 'thinking',
+      });
+
+      try {
+        let res: Response | null = null;
+        if (debateIdRef.current) {
+          res = await fetch(
+            `${API_BASE_URL}/api/debate/retry-judge/${debateIdRef.current}`,
+            { method: 'POST' }
+          );
+        }
+
+        // Fallback to stateless transcript retry if the session ID is no longer in backend memory
+        if (!res || res.status === 404) {
+          res = await fetch(`${API_BASE_URL}/api/debate/retry-judge`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+              topic: topic.trim() || 'Debate Topic',
+              rounds,
+              messages: messagesRef.current,
+              web_search: webSearch,
+              max_sources: maxSources,
+              topic_brief: topicBrief,
+            }),
+          });
+        }
+
+        if (!res.ok) {
+          let detail = `Retry failed with status ${res.status}`;
+          try {
+            const errJson = await res.json();
+            if (errJson?.detail) detail = String(errJson.detail);
+          } catch {
+            // Keep default detail
+          }
+          throw new Error(detail);
+        }
+
+        const data = (await res.json()) as { debate_id: string; after?: number };
+        debateIdRef.current = data.debate_id;
+        setDebateId(data.debate_id);
+        await connectToEventStream(data.debate_id, data.after ?? 0);
+      } catch (err) {
+        const message =
+          err instanceof Error ? err.message : 'Failed to retry judge evaluation.';
+        setError(message);
+        setIsDebating(false);
+        setAgentStatuses(INITIAL_STATUSES);
+      }
+    },
+    [connectToEventStream, topicBrief]
+  );
+
   // Switches the active LLM provider between 'ollama' and 'nvidia' when no debate is running
   const switchProvider = useCallback(
     async (provider: 'ollama' | 'nvidia') => {
@@ -559,6 +639,8 @@ export function useDebate(options: UseDebateOptions = {}): UseDebateReturn {
     []
   );
 
+  const canRetryJudge = !isDebating && !verdict && messages.length >= 2;
+
   return {
     health,
     healthLoading,
@@ -571,9 +653,11 @@ export function useDebate(options: UseDebateOptions = {}): UseDebateReturn {
     researchStatus,
     topicBrief,
     error,
+    canRetryJudge,
     refreshHealth,
     switchProvider,
     startDebate,
+    retryJudge,
     stopDebate,
   };
 }

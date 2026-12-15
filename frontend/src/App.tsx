@@ -196,9 +196,22 @@ export function App() {
           {debate.error && (
             <div
               role="alert"
-              className="rounded-sm border border-rose-300 bg-rose-50 px-4 py-3 text-sm text-rose-900"
+              className="flex flex-wrap items-center justify-between gap-3 rounded-sm border border-rose-300 bg-rose-50 px-4 py-3 text-sm text-rose-900"
             >
-              {debate.error}
+              <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+                {debate.error}
+              </span>
+              {debate.canRetryJudge && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    void debate.retryJudge(topic, rounds, webSearch, maxSources)
+                  }
+                  className="shrink-0 rounded-sm border border-rose-800 bg-rose-900 px-3 py-1 text-xs font-semibold text-white hover:bg-rose-800"
+                >
+                  Retry Jury Evaluation
+                </button>
+              )}
             </div>
           )}
 
@@ -265,6 +278,10 @@ export function App() {
             <VerdictCard
               verdict={debate.verdict}
               isDebating={debate.isDebating}
+              canRetryJudge={debate.canRetryJudge}
+              onRetryJudge={() =>
+                void debate.retryJudge(topic, rounds, webSearch, maxSources)
+              }
               speechSupported={speech.speechSupported}
               isMuted={speech.isMuted}
               onReplayVerdict={handleReplayVerdict}

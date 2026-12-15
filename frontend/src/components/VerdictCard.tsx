@@ -5,6 +5,8 @@ import type { DebateVerdict } from '../types/debate';
 interface VerdictCardProps {
   verdict: DebateVerdict | null;
   isDebating: boolean;
+  canRetryJudge?: boolean;
+  onRetryJudge?: () => void;
   speechSupported: boolean;
   isMuted: boolean;
   onReplayVerdict: (verdict: DebateVerdict) => void;
@@ -24,6 +26,8 @@ function formatTenScale(score: number): string {
 export function VerdictCard({
   verdict,
   isDebating,
+  canRetryJudge = false,
+  onRetryJudge,
   speechSupported,
   isMuted,
   onReplayVerdict,
@@ -149,6 +153,15 @@ export function VerdictCard({
               Scores and judicial reasoning will appear here once all debate
               rounds conclude.
             </p>
+            {canRetryJudge && onRetryJudge && (
+              <button
+                type="button"
+                onClick={onRetryJudge}
+                className="mt-4 inline-flex items-center gap-1.5 rounded-sm border border-gray-900 bg-gray-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-gray-800"
+              >
+                Retry Jury Evaluation
+              </button>
+            )}
           </div>
         )}
       </div>

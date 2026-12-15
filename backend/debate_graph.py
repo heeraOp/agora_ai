@@ -748,6 +748,35 @@ async def negative_node(state: DebateState) -> dict[str, Any]:
     }
 
 
+async def _invoke_judge_llm(llm: Any, prompt_messages: list[Any]) -> tuple[str, dict[str, Any]]:
+    """Call the Judge LLM using token streaming when available to prevent idle socket timeouts.
+
+    Streaming keeps the HTTP connection active while reasoning models (like Nemotron)
+    think, avoiding 60-second idle `sock_read` timeouts. Falls back cleanly to `ainvoke`
+    for test doubles or providers without `astream`.
+    """
+    astream_fn = getattr(llm, "astream", None)
+    if callable(astream_fn):
+        parts: list[str] = []
+        last_meta: dict[str, Any] = {}
+        try:
+            async for chunk in astream_fn(prompt_messages):
+                content = getattr(chunk, "content", "")
+                if content:
+                    parts.append(str(content))
+                meta = getattr(chunk, "response_metadata", None)
+                if isinstance(meta, dict) and meta:
+                    last_meta.update(meta)
+            if parts or last_meta:
+                return "".join(parts), last_meta
+        except NotImplementedError:
+            pass
+
+    response = await llm.ainvoke(prompt_messages)
+    meta = getattr(response, "response_metadata", None) or {}
+    return str(getattr(response, "content", "")), dict(meta) if isinstance(meta, dict) else {}
+
+
 async def judge_node(state: DebateState) -> dict[str, Any]:
     """Node 3: Impartial Judge fact-checks both sides using a 100-pt rubric with bounded retries."""
     # Pass max_tokens=4096 so reasoning models (e.g. Nemotron) never truncate the JSON verdict.
@@ -788,11 +817,12 @@ async def judge_node(state: DebateState) -> dict[str, Any]:
             )
 
         try:
-            response = await llm.ainvoke(
+            raw_content, meta = await _invoke_judge_llm(
+                llm,
                 [
                     SystemMessage(content=JUDGE_SYSTEM_PROMPT),
                     HumanMessage(content=prompt),
-                ]
+                ],
             )
         except (TimeoutError, OSError, httpx.TransportError) as exc:
             # Provider socket timeouts (including aiohttp/httpx) and connection drops are transient.
@@ -805,7 +835,6 @@ async def judge_node(state: DebateState) -> dict[str, Any]:
             continue
 
         # Detect token-limit truncation before parsing.
-        meta = getattr(response, "response_metadata", None) or {}
         finish_reason = str(meta.get("finish_reason") or meta.get("stop_reason") or "").lower()
         if finish_reason == "length":
             last_error = JudgeEvaluationError("Judge response truncated (finish_reason='length').")
@@ -813,7 +842,7 @@ async def judge_node(state: DebateState) -> dict[str, Any]:
 
         try:
             verdict = parse_judge_verdict(
-                str(response.content),
+                raw_content,
                 verification_sources=verification_sources,
                 citation_audit=citation_audit,
             )
