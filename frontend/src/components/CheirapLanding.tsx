@@ -8,6 +8,26 @@ interface NavItem {
   label: string;
 }
 
+interface AboutPillar {
+  title: string;
+  badge: string;
+  body: string;
+}
+
+interface FeatureCardItem {
+  title: string;
+  tag: string;
+  body: string;
+  dotColor: 'sage' | 'gold' | 'teal' | 'amber';
+}
+
+interface WorkflowStep {
+  step: string;
+  title: string;
+  subtitle: string;
+  body: string;
+}
+
 export interface CheirapLandingProps {
   illustrationSrc?: string;
   githubUrl?: string;
@@ -23,6 +43,90 @@ const NAV_ITEMS: NavItem[] = [
 ];
 
 const VALID_PAGES: LandingPage[] = ['home', 'about', 'features', 'how-it-works'];
+
+const ABOUT_PILLARS: AboutPillar[] = [
+  {
+    badge: 'Orchestrated Stages',
+    title: 'Not Just “Two Bots Chatting”',
+    body: 'CHEIRAP separates topic normalization, web research planning, multi-round argumentation, and final judging into distinct LangGraph stages—so every step is structured and inspectable.',
+  },
+  {
+    badge: 'Deterministic Scoring',
+    title: 'Verdicts Backed by Math, Not Vibes',
+    body: 'Instead of letting an AI pick a winner freely, CHEIRAP validates rubric scores in Python, audits every cited URL against retrieved evidence, and flags supported or contradicted claims.',
+  },
+  {
+    badge: 'Built for Reliability',
+    title: 'Hardened Against Noise & Injection',
+    body: 'User motions and scraped web passages are sanitized and isolated as untrusted data to prevent prompt injection, while session-pinned models and event replay keep live demos resilient.',
+  },
+];
+
+const FEATURE_CARDS: FeatureCardItem[] = [
+  {
+    tag: 'Pre-Debate Framing',
+    title: 'Neutral Topic Analyst',
+    body: 'Before any agent speaks, CHEIRAP sanitizes the motion (up to 500 characters) and builds a structured TopicBrief defining key terms, scope assumptions, and Affirmative vs. Negative burdens.',
+    dotColor: 'gold',
+  },
+  {
+    tag: 'LangGraph StateGraph',
+    title: '1–5 Round Multi-Agent Debate',
+    body: 'Affirmative (Pro) and Negative (Con) agents share a synchronized DebateState—exchanging opening arguments and direct rebuttals across 1 to 5 configurable rounds.',
+    dotColor: 'sage',
+  },
+  {
+    tag: 'Tavily • DuckDuckGo • Firecrawl',
+    title: 'Budgeted Evidence Pipeline',
+    body: 'Plans targeted queries across background, pro, con, and verification buckets (capped at 12 queries per debate), deduplicating canonical URLs into a shared EvidenceRegistry.',
+    dotColor: 'teal',
+  },
+  {
+    tag: '100-Point Rubric',
+    title: 'Auditable AI Judge & Citation Audit',
+    body: 'Scores both sides across Evidence Quality (25), Factual Accuracy (25), Logic (20), Rebuttal (15), Completeness (10), and Citation Integrity (5) with point-by-point comparisons.',
+    dotColor: 'amber',
+  },
+  {
+    tag: 'Real-Time SSE',
+    title: 'Live Streaming & Session Recovery',
+    body: 'Streams status, research telemetry, messages, and verdicts in real time. Refreshing the browser reconnects cleanly, and a Judge-only retry lets you re-evaluate without re-running rounds.',
+    dotColor: 'teal',
+  },
+  {
+    tag: 'UX & Portability',
+    title: 'Voice Narration, Model Switch & Exports',
+    body: 'Listen hands-free with queued per-agent voice synthesis, switch between Ollama, NVIDIA NIM, OpenRouter, or GLM/Z.AI when idle, and download scripts as PDF, Markdown, or TXT.',
+    dotColor: 'gold',
+  },
+];
+
+const WORKFLOW_STEPS: WorkflowStep[] = [
+  {
+    step: 'Step 01',
+    title: 'Topic Normalization',
+    subtitle: 'Sanitize & Frame Motion',
+    body: 'Your prompt is cleaned, length-checked, and turned into a neutral TopicBrief with clear definitions, scope notes, and balanced burdens of proof.',
+  },
+  {
+    step: 'Step 02',
+    title: 'Planned Evidence Research',
+    subtitle: 'Search, Extract & Dedupe',
+    body: 'The ResearchPlanner runs deduplicated queries via Tavily, DuckDuckGo, and Firecrawl—storing verified passages in an EvidenceRegistry while blocking prompt injections.',
+  },
+  {
+    step: 'Step 03',
+    title: 'Multi-Round Pro vs. Con',
+    subtitle: 'Live Streamed Arguments',
+    body: 'Affirmative and Negative agents alternate across 1–5 rounds, citing gathered sources and rebutting each other live over Server-Sent Events with optional speech output.',
+  },
+  {
+    step: 'Step 04',
+    title: 'Deterministic Audit & Verdict',
+    subtitle: '100-Point Rubric & Export',
+    body: 'The AI Judge reviews the full transcript and evidence dossier, Python verifies citation integrity and totals, and you can export the complete brief as PDF, MD, or TXT.',
+  },
+];
 
 function getPageFromHash(): LandingPage {
   const raw = window.location.hash.replace('#', '') as LandingPage;
@@ -58,7 +162,7 @@ export default function CheirapLanding({
 
   return (
     <div className="cheirap-page">
-      {/* ================= TOP NAVIGATION (NO DUPLICATE CTA BUTTONS) ================= */}
+      {/* ================= TOP NAVIGATION ================= */}
       <header className="cheirap-header">
         <div className="cheirap-container cheirap-nav">
           <button
@@ -177,7 +281,7 @@ export default function CheirapLanding({
                 research real facts and argue both sides fairly.
               </p>
 
-              {/* Focused Action Row (No Repeated Buttons) */}
+              {/* Focused Action Row */}
               <div className="cheirap-cta-row">
                 <button
                   type="button"
@@ -259,46 +363,34 @@ export default function CheirapLanding({
             <div className="subpage-header">
               <span className="cheirap-eyebrow-pill">About CHEIRAP</span>
               <h1 id="about-page-heading" className="subpage-title">
-                Designed to Help Humans Think Outside{' '}
-                <span className="cheirap-title-gold">Echo Chambers.</span>
+                Structured, Inspectable Debate —{' '}
+                <span className="cheirap-title-gold">Harder to Fake.</span>
               </h1>
               <p className="subpage-lead">
-                Most online feeds reward one-sided certainty. CHEIRAP creates a
-                calm, structured arena where opposing AI agents test ideas against
-                live evidence—so you can see the strongest case for every side
-                before forming your own judgment.
+                CHEIRAP turns any open question into a structured, evidence-aware
+                debate between specialized AI agents and an auditable judge—built
+                for critical thinking, live demos, and transparent evaluation.
               </p>
             </div>
 
             <div className="about-grid">
-              <article className="editorial-card">
-                <h2 className="editorial-card-title">Why Structured Debate?</h2>
-                <p className="editorial-card-body">
-                  When a single AI answers a controversial question, it often
-                  smooths over real trade-offs. Separating Affirmative (Pro) and
-                  Negative (Con) advocates forces each viewpoint to defend its
-                  assumptions across multiple rounds.
-                </p>
-              </article>
+              {ABOUT_PILLARS.map((pillar) => (
+                <article key={pillar.title} className="editorial-card">
+                  <span className="card-mini-tag">{pillar.badge}</span>
+                  <h2 className="editorial-card-title">{pillar.title}</h2>
+                  <p className="editorial-card-body">{pillar.body}</p>
+                </article>
+              ))}
+            </div>
 
-              <article className="editorial-card">
-                <h2 className="editorial-card-title">Transparent Reasoning</h2>
-                <p className="editorial-card-body">
-                  Every round is backed by live web research and evaluated by an
-                  independent AI Judge using clear scoring criteria—showing you
-                  not just who scored higher, but why.
-                </p>
-              </article>
-
-              <article className="editorial-card">
-                <h2 className="editorial-card-title">Human Perspective First</h2>
-                <p className="editorial-card-body">
-                  AI agents do the heavy lifting of gathering sources and
-                  structuring counterarguments, while you remain in the driver&apos;s
-                  seat—listening via voice playback, reading transcripts, or
-                  exporting full debate briefs.
-                </p>
-              </article>
+            <div className="tech-stack-banner">
+              <span className="tech-stack-label">Architecture Stack:</span>
+              <div className="tech-stack-pills">
+                <span>React + TypeScript + Vite</span>
+                <span>FastAPI + LangGraph</span>
+                <span>Ollama • NVIDIA NIM • OpenRouter • Z.AI</span>
+                <span>Tavily • DuckDuckGo • Firecrawl</span>
+              </div>
             </div>
 
             <div className="subpage-footer-nav">
@@ -307,7 +399,7 @@ export default function CheirapLanding({
                 className="btn-secondary-hero"
                 onClick={() => navigateToPage('features')}
               >
-                Explore Features →
+                Explore 6 Core Features →
               </button>
               <button
                 type="button"
@@ -324,73 +416,29 @@ export default function CheirapLanding({
         {activePage === 'features' && (
           <section className="cheirap-subpage" aria-labelledby="features-page-heading">
             <div className="subpage-header">
-              <span className="cheirap-eyebrow-pill">Platform Capabilities</span>
+              <span className="cheirap-eyebrow-pill">Engine Capabilities</span>
               <h1 id="features-page-heading" className="subpage-title">
-                Everything You Need for{' '}
-                <span className="cheirap-title-gold">Balanced Analysis.</span>
+                Built for Evidence, Resilience &amp;{' '}
+                <span className="cheirap-title-gold">Auditability.</span>
               </h1>
               <p className="subpage-lead">
-                Built with live search pipelines, multi-round agent memory,
-                spoken audio playback, and exportable transcripts.
+                Every layer—from query budgeting and URL deduplication to
+                deterministic rubric math—is engineered to keep debates grounded
+                and transparent.
               </p>
             </div>
 
             <div className="features-grid">
-              <article className="editorial-card">
-                <div className="feature-badge-icon mini-icon-sage" aria-hidden="true">
-                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
-                    <path d="M9 3h6M10 3v5.5L5.5 17A2 2 0 0 0 7.2 20h9.6a2 2 0 0 0 1.7-3L14 8.5V3" strokeLinecap="round" strokeLinejoin="round" />
-                  </svg>
-                </div>
-                <h2 className="editorial-card-title">Evidence-Based Arguments</h2>
-                <p className="editorial-card-body">
-                  Agents ground their opening statements and rebuttals in
-                  extracted facts rather than vague talking points, directly
-                  addressing the opposing side&apos;s strongest claims.
-                </p>
-              </article>
-
-              <article className="editorial-card">
-                <div className="feature-badge-icon mini-icon-sand" aria-hidden="true">
-                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
-                    <path d="M12 3L3 8l9 5 9-5-9-5ZM3 12.5l9 5 9-5M3 17l9 5 9-5" strokeLinecap="round" strokeLinejoin="round" />
-                  </svg>
-                </div>
-                <h2 className="editorial-card-title">Multi-Agent Perspectives</h2>
-                <p className="editorial-card-body">
-                  Configure 1 to 5 debate rounds between Affirmative and Negative
-                  agents, watching arguments evolve and sharpen in real time via
-                  live streaming.
-                </p>
-              </article>
-
-              <article className="editorial-card">
-                <div className="feature-badge-icon mini-icon-teal" aria-hidden="true">
-                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
-                    <circle cx="11" cy="11" r="6.5" />
-                    <path d="M16 16l4.5 4.5" strokeLinecap="round" />
-                  </svg>
-                </div>
-                <h2 className="editorial-card-title">Real Web Research</h2>
-                <p className="editorial-card-body">
-                  Toggle live web search and customize source depth before each
-                  debate so both sides draw from fresh, real-world context.
-                </p>
-              </article>
-
-              <article className="editorial-card">
-                <div className="feature-badge-icon mini-icon-gold" aria-hidden="true">
-                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
-                    <path d="M12 3v18M5 7h14M5 7l-2.5 5h5L5 7ZM19 7l-2.5 5h5L19 7ZM8 21h8" strokeLinecap="round" strokeLinejoin="round" />
-                  </svg>
-                </div>
-                <h2 className="editorial-card-title">Structured Judgment &amp; Audio</h2>
-                <p className="editorial-card-body">
-                  Listen hands-free with sequential browser voice synthesis,
-                  review the AI Judge&apos;s rubric scores, and export clean TXT,
-                  Markdown, or PDF debate scripts.
-                </p>
-              </article>
+              {FEATURE_CARDS.map((feat) => (
+                <article key={feat.title} className="editorial-card">
+                  <div className="feature-card-header">
+                    <span className={`feature-dot dot-${feat.dotColor}`} aria-hidden="true" />
+                    <span className="card-mini-tag">{feat.tag}</span>
+                  </div>
+                  <h2 className="editorial-card-title">{feat.title}</h2>
+                  <p className="editorial-card-body">{feat.body}</p>
+                </article>
+              ))}
             </div>
 
             <div className="subpage-footer-nav">
@@ -416,70 +464,28 @@ export default function CheirapLanding({
         {activePage === 'how-it-works' && (
           <section className="cheirap-subpage" aria-labelledby="how-page-heading">
             <div className="subpage-header">
-              <span className="cheirap-eyebrow-pill">Three-Stage Pipeline</span>
+              <span className="cheirap-eyebrow-pill">End-to-End Pipeline</span>
               <h1 id="how-page-heading" className="subpage-title">
-                From Open Question to{' '}
-                <span className="cheirap-title-gold">Reasoned Verdict.</span>
+                From User Motion to{' '}
+                <span className="cheirap-title-gold">Auditable Verdict.</span>
               </h1>
               <p className="subpage-lead">
-                Every topic you enter moves through three transparent stages in
-                real time.
+                Watch how your topic flows through LangGraph nodes and streams
+                live to your browser in four clear stages.
               </p>
             </div>
 
-            <div className="steps-timeline">
-              <article className="editorial-card step-card">
-                <div className="step-card-top">
-                  <div className="step-circle step-circle-research" aria-hidden="true">
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
-                      <path d="M13 2L4 14h7l-1 8 9-12h-7l1-8Z" />
-                    </svg>
+            <div className="steps-timeline steps-four-col">
+              {WORKFLOW_STEPS.map((item) => (
+                <article key={item.step} className="editorial-card step-card">
+                  <div className="step-card-top">
+                    <span className="step-number">{item.step}</span>
+                    <span className="step-sub-badge">{item.subtitle}</span>
                   </div>
-                  <span className="step-number">Step 01</span>
-                </div>
-                <h2 className="editorial-card-title">Topic Analysis &amp; Research</h2>
-                <p className="editorial-card-body">
-                  CHEIRAP frames your question into a balanced motion and
-                  searches reliable web sources so both debaters start from a
-                  shared factual foundation.
-                </p>
-              </article>
-
-              <article className="editorial-card step-card">
-                <div className="step-card-top">
-                  <div className="step-circle step-circle-debate" aria-hidden="true">
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                      <circle cx="9" cy="8" r="3" />
-                      <circle cx="16" cy="9" r="2.5" />
-                      <path d="M3.5 19c0-3 2.5-5 5.5-5s5.5 2 5.5 5M14.5 19c0-2.2 1.7-3.8 4-3.8 1.4 0 2.5.6 3.2 1.6" strokeLinecap="round" />
-                    </svg>
-                  </div>
-                  <span className="step-number">Step 02</span>
-                </div>
-                <h2 className="editorial-card-title">Multi-Round Pro vs. Con Debate</h2>
-                <p className="editorial-card-body">
-                  The Affirmative and Negative agents take turns presenting
-                  arguments and direct rebuttals round by round, streamed live
-                  with optional text-to-speech narration.
-                </p>
-              </article>
-
-              <article className="editorial-card step-card">
-                <div className="step-card-top">
-                  <div className="step-circle step-circle-judge" aria-hidden="true">
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                      <path d="M8 4h8v6a4 4 0 0 1-8 0V4ZM6 6H4a2 2 0 0 0 0 4h2M18 6h2a2 2 0 0 1 0 4h-2M12 14v5M8 21h8" strokeLinecap="round" strokeLinejoin="round" />
-                    </svg>
-                  </div>
-                  <span className="step-number">Step 03</span>
-                </div>
-                <h2 className="editorial-card-title">Structured Jury Evaluation</h2>
-                <p className="editorial-card-body">
-                  Once the final round concludes, the AI Judge evaluates logic,
-                  evidence quality, and rebuttal strength—delivering a clear
-                  score breakdown and written reasoning.
-                </p>
-              </article>
+                  <h2 className="editorial-card-title">{item.title}</h2>
+                  <p className="editorial-card-body">{item.body}</p>
+                </article>
+              ))}
             </div>
 
             <div className="subpage-footer-nav">
@@ -491,7 +497,7 @@ export default function CheirapLanding({
                 <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
                   <path d="M3 2.5L13.5 8L3 13.5V2.5Z" />
                 </svg>
-                <span>Start Your First Debate</span>
+                <span>Launch Debate Playground</span>
               </button>
             </div>
           </section>

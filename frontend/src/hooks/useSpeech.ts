@@ -51,7 +51,6 @@ const EXCLUDED_VOICE_NAMES = [
 
 // Known male and female OS/browser voice names so Pro (male), Con (female), and Judge (male) match their avatars
 const MALE_VOICE_NAMES = [
-  'daniel',
   'alex',
   'rishi',
   'tom',
