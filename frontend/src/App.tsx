@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { AgentCard } from './components/AgentCard';
+import CheirapLanding from './components/CheirapLanding';
 import { DebateControls } from './components/DebateControls';
 import { DebateScriptPrint } from './components/DebateScriptPrint';
 import { JudgeCard } from './components/JudgeCard';
@@ -14,6 +15,8 @@ import type {
   DebateMessage,
   DebateVerdict,
 } from './types/debate';
+
+type ActiveView = 'landing' | 'playground';
 
 /**
  * Formats the Judge's final verdict into a natural spoken sentence
@@ -35,16 +38,27 @@ function formatVerdictSpeech(verdict: DebateVerdict): string {
 }
 
 const DEFAULT_TOPIC = 'Should artificial intelligence development be open-source?';
+const DEMO_TOPIC = 'How should cities balance green space with housing?';
 const TOPIC_STORAGE_KEY = 'cheirap_debate_topic_v1';
 const ROUNDS_STORAGE_KEY = 'cheirap_debate_rounds_v1';
+const VIEW_STORAGE_KEY = 'cheirap_active_view_v1';
 
 /**
  * Root component for the Cheirap Debate Arena.
- * Connects the debate SSE stream (useDebate) with sequential speech output (useSpeech)
- * and renders the header, hero, controls, three-column arena, and bottom two-column
- * transcript & verdict section.
+ * Switches smoothly between the warm editorial landing page (CheirapLanding)
+ * and the live multi-agent debate arena (useDebate + useSpeech).
  */
 export function App() {
+  // Track whether the user is viewing the landing page or the debate playground
+  const [activeView, setActiveView] = useState<ActiveView>(() => {
+    try {
+      const savedView = window.sessionStorage.getItem(VIEW_STORAGE_KEY);
+      return savedView === 'playground' ? 'playground' : 'landing';
+    } catch {
+      return 'landing';
+    }
+  });
+
   // Controlled form state for the debate topic, rounds (default 3), and web search settings.
   // Lazy initializers restore topic & rounds from sessionStorage across page refreshes.
   const [topic, setTopic] = useState<string>(() => {
@@ -55,6 +69,7 @@ export function App() {
       return DEFAULT_TOPIC;
     }
   });
+
   const [rounds, setRounds] = useState<number>(() => {
     try {
       const saved = window.sessionStorage.getItem(ROUNDS_STORAGE_KEY);
@@ -66,8 +81,18 @@ export function App() {
       return 3;
     }
   });
+
   const [webSearch, setWebSearch] = useState(true);
   const [maxSources, setMaxSources] = useState(3);
+
+  // Persist active view to sessionStorage whenever it changes
+  useEffect(() => {
+    try {
+      window.sessionStorage.setItem(VIEW_STORAGE_KEY, activeView);
+    } catch {
+      // Ignore storage quota or private-mode errors
+    }
+  }, [activeView]);
 
   // Persist topic to sessionStorage whenever it changes
   useEffect(() => {
@@ -106,8 +131,7 @@ export function App() {
     },
   });
 
-  // `useMemo` caches the filtered array so it only recomputes when `debate.messages` changes,
-  // avoiding unnecessary re-filtering on unrelated renders (like speech status updates).
+  // Cache filtered arrays so they only recompute when `debate.messages` changes
   const affirmativeMessages = useMemo(
     () => debate.messages.filter((m) => m.agent === 'affirmative'),
     [debate.messages]
@@ -119,14 +143,36 @@ export function App() {
   );
 
   // Combine backend status ('idle' | 'thinking') with audio status ('speaking')
-  // so an agent shows "Speaking" while its audio is actively playing in the browser.
   const getDisplayStatus = (agent: AgentId): AgentDisplayStatus => {
     if (speech.speakingSpeaker === agent && !speech.isPaused) return 'speaking';
     return debate.agentStatuses[agent];
   };
 
-  // Clear any leftover speech before starting a fresh debate;
-  // `void` explicitly marks the returned Promise as intentionally un-awaited.
+  // Switch from landing page into the interactive debate playground
+  const handleEnterPlayground = () => {
+    setActiveView('playground');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  // Load the featured landing-page debate question and launch a live demo run
+  const handleWatchDemo = () => {
+    setTopic(DEMO_TOPIC);
+    setActiveView('playground');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+
+    if (!debate.isDebating) {
+      speech.cancelSpeech();
+      void debate.startDebate(DEMO_TOPIC, rounds, webSearch, maxSources);
+    }
+  };
+
+  // Return to the editorial landing page without losing existing debate state
+  const handleBackToHome = () => {
+    setActiveView('landing');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  // Clear any leftover speech before starting a fresh debate
   const handleStart = () => {
     speech.cancelSpeech();
     void debate.startDebate(topic, rounds, webSearch, maxSources);
@@ -152,8 +198,7 @@ export function App() {
     speech.replaySpeech(formatVerdictSpeech(verdict), 'judge', 'verdict');
   };
 
-  // Build a read-only export model from the current debate. It powers the
-  // TXT/Markdown downloads and the dedicated print/PDF layout.
+  // Build a read-only export model from the current debate for TXT/Markdown/PDF
   const debateScript = buildDebateScript({
     topic,
     totalRounds: rounds,
@@ -163,6 +208,19 @@ export function App() {
     isDebating: debate.isDebating,
   });
 
+  // Render the responsive editorial landing page first
+  if (activeView === 'landing') {
+    return (
+      <CheirapLanding
+        illustrationSrc="/cheirap-debate.png"
+        githubUrl="https://github.com/heeraOp"
+        onEnterPlayground={handleEnterPlayground}
+        onWatchDemo={handleWatchDemo}
+      />
+    );
+  }
+
+  // Render the live Multi-Agent Debate Arena
   return (
     <>
       <div
@@ -170,6 +228,27 @@ export function App() {
           debateScript.hasContent ? 'print:hidden' : ''
         }`}
       >
+        {/* Responsive Return Bar to switch back to the Landing Page on phone & laptop */}
+        <nav
+          aria-label="Arena navigation"
+          className="border-b border-[#e6dfd1] bg-[#fbf8f1] print:hidden"
+        >
+          <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-2.5 sm:px-6">
+            <button
+              type="button"
+              onClick={handleBackToHome}
+              className="inline-flex min-h-[38px] items-center gap-2 rounded-lg border border-[#dfd5c3] bg-white/80 px-3 py-1.5 text-xs font-semibold text-[#16202a] transition hover:border-[#b47b38] hover:bg-white sm:text-sm"
+            >
+              <span aria-hidden="true">←</span>
+              <span>Back to Home</span>
+            </button>
+
+            <span className="text-xs font-medium text-[#5d6773]">
+              {debate.isDebating ? 'Live Debate in Progress' : 'CHEIRAP Debate Playground'}
+            </span>
+          </div>
+        </nav>
+
         {/* Top Header, Hero, and Topic/Controls Bar */}
         <DebateControls
           topic={topic}
@@ -179,6 +258,7 @@ export function App() {
           isDebating={debate.isDebating}
           health={debate.health}
           healthLoading={debate.healthLoading}
+          availableModels={debate.availableModels}
           providerSwitching={debate.providerSwitching}
           researchStatus={debate.researchStatus}
           topicBrief={debate.topicBrief}
@@ -191,7 +271,9 @@ export function App() {
           onStart={handleStart}
           onStop={debate.stopDebate}
           onRefreshHealth={() => void debate.refreshHealth()}
-          onSwitchProvider={(provider) => void debate.switchProvider(provider)}
+          onSwitchProvider={(provider, model) =>
+            void debate.switchProvider(provider, model)
+          }
           onSpeechEnabledChange={speech.setSpeechEnabled}
           onToggleMute={speech.toggleMute}
         />
@@ -220,7 +302,7 @@ export function App() {
             </div>
           )}
 
-          {/* Three-Column Debate Arena (stacks vertically on smaller screens) */}
+          {/* Three-Column Debate Arena (stacks vertically on phone/tablet, 3 columns on laptop) */}
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
             {/* Left: Affirmative ("Pro") Agent */}
             <AgentCard

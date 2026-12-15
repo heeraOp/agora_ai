@@ -630,3 +630,46 @@ def test_provider_switch_endpoint_idle_and_locked(monkeypatch):
     finally:
         main.DEBATE_RUNS.clear()
         llm_provider._ACTIVE_PROVIDER_OVERRIDE = None
+
+
+def test_openrouter_and_glm_provider_configuration(monkeypatch):
+    """Verify OpenRouter and GLM providers validate placeholder keys, build ChatOpenAI, and switch cleanly."""
+    from fastapi.testclient import TestClient
+    from langchain_openai import ChatOpenAI
+    import llm_provider
+
+    client = TestClient(main.app)
+    main.DEBATE_RUNS.clear()
+    llm_provider._ACTIVE_PROVIDER_OVERRIDE = None
+
+    try:
+        # Placeholder keys are rejected with HTTP 400
+        monkeypatch.setenv("OPENROUTER_API_KEY", "YOUR_OPENROUTER_API_KEY")
+        monkeypatch.setenv("GLM_API_KEY", "YOUR_GLM_API_KEY")
+        assert client.post("/api/provider", json={"provider": "openrouter"}).status_code == 400
+        assert client.post("/api/provider", json={"provider": "glm"}).status_code == 400
+
+        # Valid OpenRouter key switches and returns ChatOpenAI pointing at openrouter.ai
+        monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-test-key")
+        monkeypatch.setenv("OPENROUTER_MODEL", "openai/gpt-4o-mini")
+        r_or = client.post("/api/provider", json={"provider": "openrouter"})
+        assert r_or.status_code == 200
+        assert r_or.json()["provider"] == "openrouter"
+        assert r_or.json()["model"] == "openai/gpt-4o-mini"
+        or_llm = llm_provider.get_llm(temperature=0.3)
+        assert isinstance(or_llm, ChatOpenAI)
+        assert or_llm.model_name == "openai/gpt-4o-mini"
+
+        # Valid GLM key switches and returns ChatOpenAI pointing at api.z.ai
+        monkeypatch.setenv("GLM_API_KEY", "test-id.test-secret")
+        monkeypatch.setenv("GLM_MODEL", "glm-4.5")
+        r_glm = client.post("/api/provider", json={"provider": "glm"})
+        assert r_glm.status_code == 200
+        assert r_glm.json()["provider"] == "glm"
+        assert r_glm.json()["model"] == "glm-4.5"
+        glm_llm = llm_provider.get_llm(temperature=0.3)
+        assert isinstance(glm_llm, ChatOpenAI)
+        assert glm_llm.model_name == "glm-4.5"
+    finally:
+        main.DEBATE_RUNS.clear()
+        llm_provider._ACTIVE_PROVIDER_OVERRIDE = None

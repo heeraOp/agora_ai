@@ -21,7 +21,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, field_validator
 
 from debate_graph import DebateState, JudgeEvaluationError, debate_graph, judge_node
-from llm_provider import LLMConfig, get_llm_config, set_active_provider
+from llm_provider import LLMConfig, get_llm_config, is_placeholder_key, set_active_provider
 from research_pipeline import (
     EvidenceRegistry,
     ResearchPlanner,
@@ -116,14 +116,72 @@ DEBATE_RUNS: dict[str, DebateRun] = {}
 
 
 class ProviderSwitchRequest(BaseModel):
-    """Request body for switching the active LLM provider at runtime."""
+    """Request body for switching the active LLM provider and optional model at runtime."""
 
-    provider: Literal["ollama", "nvidia"]
+    provider: Literal["ollama", "nvidia", "openrouter", "glm"]
+    model: str | None = Field(default=None, max_length=200)
+
+
+@app.get("/api/models")
+async def list_available_models() -> dict[str, dict[str, list[str]]]:
+    """Return selectable model options per provider (discovering pulled Ollama tags when reachable)."""
+    config = get_llm_config()
+    ollama_models: list[str] = []
+    try:
+        async with httpx.AsyncClient(timeout=2.5) as client:
+            resp = await client.get(f"{config.ollama_base_url.rstrip('/')}/api/tags")
+            if resp.status_code == 200:
+                ollama_models = [
+                    str(m.get("name"))
+                    for m in resp.json().get("models", [])
+                    if isinstance(m, dict) and m.get("name")
+                ]
+    except Exception:  # noqa: BLE001
+        ollama_models = []
+
+    if config.ollama_model and config.ollama_model not in ollama_models:
+        ollama_models.insert(0, config.ollama_model)
+
+    def _dedupe(items: list[str]) -> list[str]:
+        seen: set[str] = set()
+        out: list[str] = []
+        for item in items:
+            if item and item not in seen:
+                seen.add(item)
+                out.append(item)
+        return out
+
+    free_openrouter_models = [
+        "meta-llama/llama-3.3-70b-instruct:free",
+        "google/gemma-3-27b-it:free",
+        "qwen/qwen3-32b:free",
+        "mistralai/mistral-small-3.1-24b-instruct:free",
+    ]
+    if config.openrouter_model.endswith(":free") or config.openrouter_model == "openrouter/free":
+        free_openrouter_models.insert(0, config.openrouter_model)
+
+    free_glm_models = [
+        "glm-4.5-flash",
+        "glm-4.7-flash",
+    ]
+    if "flash" in config.glm_model.lower():
+        free_glm_models.insert(0, config.glm_model)
+
+    return {
+        "models": {
+            "ollama": _dedupe(ollama_models),
+            "nvidia": _dedupe([
+                "nvidia/nemotron-3-ultra-550b-a55b",
+            ]),
+            "openrouter": _dedupe(free_openrouter_models),
+            "glm": _dedupe(free_glm_models),
+        }
+    }
 
 
 @app.post("/api/provider")
 async def switch_provider(req: ProviderSwitchRequest) -> dict[str, Any]:
-    """Switch between local Ollama and NVIDIA NIM when no debate session is active."""
+    """Switch between Ollama, NVIDIA NIM, OpenRouter, and GLM when no debate session is active."""
     active_run = next((r for r in DEBATE_RUNS.values() if r.status == "running"), None)
     if active_run is not None:
         raise HTTPException(
@@ -132,7 +190,7 @@ async def switch_provider(req: ProviderSwitchRequest) -> dict[str, Any]:
         )
 
     try:
-        set_active_provider(req.provider)
+        set_active_provider(req.provider, model=req.model)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -150,17 +208,30 @@ async def health_check() -> dict[str, Any]:
     ollama_connected = False
     error: str | None = None
 
-    # If the user switched to NVIDIA NIM, report key readiness without requiring local Ollama.
-    if config.provider == "nvidia":
-        has_key = bool(config.nvidia_api_key)
+    # Cloud API providers (NVIDIA NIM, OpenRouter, GLM) share uniform key-readiness reporting.
+    cloud_providers = {
+        "nvidia": (config.nvidia_model, config.nvidia_api_key, "NVIDIA_API_KEY"),
+        "openrouter": (config.openrouter_model, config.openrouter_api_key, "OPENROUTER_API_KEY"),
+        "glm": (config.glm_model, config.glm_api_key, "GLM_API_KEY"),
+    }
+    if config.provider in cloud_providers:
+        model_name, api_key, env_var = cloud_providers[config.provider]
+        configured = not is_placeholder_key(api_key)
+        err_msg = None
+        if not configured:
+            err_msg = (
+                f"{env_var} is missing in .env"
+                if not api_key
+                else f"{env_var} is still a placeholder in .env"
+            )
         return {
-            "status": "ok" if has_key else "error",
-            "provider": "nvidia",
-            "model": config.nvidia_model,
+            "status": "ok" if configured else "error",
+            "provider": config.provider,
+            "model": model_name,
             "ollama_url": config.ollama_base_url,
-            "ollama_connected": has_key,
+            "ollama_connected": configured,
             "session_locked": session_locked,
-            "error": None if has_key else "NVIDIA_API_KEY is missing in .env",
+            "error": err_msg,
         }
 
     # If the user switched to another unknown provider, report it cleanly.

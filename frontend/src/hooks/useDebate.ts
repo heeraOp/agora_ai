@@ -7,6 +7,7 @@ import type {
   DebateStatusEvent,
   DebateVerdict,
   HealthStatus,
+  LLMProvider,
   ResearchStatus,
   TopicBrief,
 } from '../types/debate';
@@ -29,6 +30,7 @@ interface UseDebateOptions {
 interface UseDebateReturn {
   health: HealthStatus | null;
   healthLoading: boolean;
+  availableModels: Record<LLMProvider, string[]>;
   providerSwitching: boolean;
   isDebating: boolean;
   currentRound: number;
@@ -40,7 +42,7 @@ interface UseDebateReturn {
   error: string | null;
   canRetryJudge: boolean;
   refreshHealth: () => Promise<void>;
-  switchProvider: (provider: 'ollama' | 'nvidia') => Promise<void>;
+  switchProvider: (provider: LLMProvider, model?: string) => Promise<void>;
   startDebate: (
     topic: string,
     rounds: number,
@@ -154,6 +156,12 @@ export function useDebate(options: UseDebateOptions = {}): UseDebateReturn {
   // Lazy initializers `() => loadSessionState()...` restore the current tab's debate on refresh.
   const [health, setHealth] = useState<HealthStatus | null>(null);
   const [healthLoading, setHealthLoading] = useState<boolean>(true);
+  const [availableModels, setAvailableModels] = useState<Record<LLMProvider, string[]>>({
+    ollama: [],
+    nvidia: [],
+    openrouter: [],
+    glm: [],
+  });
   const [providerSwitching, setProviderSwitching] = useState<boolean>(false);
   const [debateId, setDebateId] = useState<string | null>(
     () => loadSessionState().debateId
@@ -252,10 +260,32 @@ export function useDebate(options: UseDebateOptions = {}): UseDebateReturn {
     }
   }, []);
 
-  // Run an initial health check when the page loads
+  // Fetch selectable models per provider from GET /api/models
+  const refreshModels = useCallback(async () => {
+    try {
+      const response = await fetch(`${API_BASE_URL}/api/models`);
+      if (!response.ok) return;
+      const data = (await response.json()) as {
+        models?: Partial<Record<LLMProvider, string[]>>;
+      };
+      if (data?.models) {
+        setAvailableModels((prev) => ({
+          ollama: data.models?.ollama ?? prev.ollama,
+          nvidia: data.models?.nvidia ?? prev.nvidia,
+          openrouter: data.models?.openrouter ?? prev.openrouter,
+          glm: data.models?.glm ?? prev.glm,
+        }));
+      }
+    } catch {
+      // Non-fatal: model dropdown falls back to health.model
+    }
+  }, []);
+
+  // Run an initial health check and load model options when the page loads
   useEffect(() => {
     void refreshHealth();
-  }, [refreshHealth]);
+    void refreshModels();
+  }, [refreshHealth, refreshModels]);
 
   // Routes each parsed SSE event to the right React state update, deduplicating replayed messages
   const handleSseEvent = useCallback((event: string, rawData: string) => {
@@ -599,9 +629,9 @@ export function useDebate(options: UseDebateOptions = {}): UseDebateReturn {
     [connectToEventStream, topicBrief]
   );
 
-  // Switches the active LLM provider between 'ollama' and 'nvidia' when no debate is running
+  // Switches the active LLM provider (and optional model) when no debate is running
   const switchProvider = useCallback(
-    async (provider: 'ollama' | 'nvidia') => {
+    async (provider: LLMProvider, model?: string) => {
       if (isDebatingRef.current) return;
 
       setProviderSwitching(true);
@@ -612,7 +642,7 @@ export function useDebate(options: UseDebateOptions = {}): UseDebateReturn {
           headers: {
             'Content-Type': 'application/json',
           },
-          body: JSON.stringify({ provider }),
+          body: JSON.stringify(model ? { provider, model } : { provider }),
         });
 
         if (!response.ok) {
@@ -628,6 +658,7 @@ export function useDebate(options: UseDebateOptions = {}): UseDebateReturn {
 
         const data: HealthStatus = await response.json();
         setHealth(data);
+        void refreshModels();
       } catch (err) {
         const message =
           err instanceof Error ? err.message : 'Failed to switch provider.';
@@ -636,7 +667,7 @@ export function useDebate(options: UseDebateOptions = {}): UseDebateReturn {
         setProviderSwitching(false);
       }
     },
-    []
+    [refreshModels]
   );
 
   const canRetryJudge = !isDebating && !verdict && messages.length >= 2;
@@ -644,6 +675,7 @@ export function useDebate(options: UseDebateOptions = {}): UseDebateReturn {
   return {
     health,
     healthLoading,
+    availableModels,
     providerSwitching,
     isDebating,
     currentRound,

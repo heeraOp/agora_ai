@@ -49,6 +49,52 @@ const EXCLUDED_VOICE_NAMES = [
   'zarvox',
 ];
 
+// Known male and female OS/browser voice names so Pro (male), Con (female), and Judge (male) match their avatars
+const MALE_VOICE_NAMES = [
+  'daniel',
+  'alex',
+  'rishi',
+  'tom',
+  'aaron',
+  'aman',
+  'reed',
+  'eddy',
+  'grandpa',
+  'fred',
+  'rocko',
+  'male',
+];
+
+const FEMALE_VOICE_NAMES = [
+  'samantha',
+  'ava',
+  'allison',
+  'serena',
+  'karen',
+  'moira',
+  'tessa',
+  'nicky',
+  'victoria',
+  'kate',
+  'shelley',
+  'sandy',
+  'flo',
+  'grandma',
+  'agnes',
+  'female',
+];
+
+function isMaleVoice(voice: SpeechSynthesisVoice): boolean {
+  const lower = voice.name.toLowerCase();
+  if (lower.includes('female')) return false;
+  return MALE_VOICE_NAMES.some((name) => lower.includes(name));
+}
+
+function isFemaleVoice(voice: SpeechSynthesisVoice): boolean {
+  const lower = voice.name.toLowerCase();
+  return FEMALE_VOICE_NAMES.some((name) => lower.includes(name));
+}
+
 // High-quality OS and browser voices ranked higher for natural speech
 const PREFERRED_VOICE_NAMES = [
   'samantha',
@@ -149,16 +195,16 @@ function pickVoiceForSpeaker(
   voices: SpeechSynthesisVoice[],
   speaker: AgentId
 ): { voice: SpeechSynthesisVoice | null; pitch: number; rate: number } {
-  // Subtle, natural pitch/rate differences so speakers remain distinct without sounding robotic
+  // Subtle, natural pitch/rate differences matching Pro (male), Con (female), and Judge (senior male)
   const pitchMap: Record<AgentId, number> = {
-    affirmative: 1.01,
-    negative: 0.97,
-    judge: 0.99,
+    affirmative: 0.98,
+    negative: 1.03,
+    judge: 0.94,
   };
   const rateMap: Record<AgentId, number> = {
     affirmative: 0.99,
-    negative: 0.98,
-    judge: 0.96,
+    negative: 0.99,
+    judge: 0.95,
   };
 
   // If the browser hasn't loaded any voices yet, fall back to default voice with subtle pitch differences
@@ -180,16 +226,24 @@ function pickVoiceForSpeaker(
     (a, b) => scoreVoiceNaturalness(b) - scoreVoiceNaturalness(a)
   );
 
-  // TypeScript `Record<AgentId, number>` guarantees every key in AgentId ('affirmative' | 'negative' | 'judge')
-  // is mapped to a number. Missing any key would be a compile-time error.
-  const indexMap: Record<AgentId, number> = {
-    affirmative: 0,
-    negative: pool.length > 1 ? 1 : 0,
-    judge: pool.length > 2 ? 2 : 0,
+  const malePool = pool.filter(isMaleVoice);
+  const femalePool = pool.filter(isFemaleVoice);
+
+  // Match each agent's voice to its persona:
+  // - Affirmative (Pro): top-ranked male voice
+  // - Negative (Con): top-ranked female voice
+  // - Judge: distinct senior male voice (different from Affirmative if multiple male voices exist)
+  const voiceMap: Record<AgentId, SpeechSynthesisVoice | undefined> = {
+    affirmative: malePool[0] ?? pool[0],
+    negative: femalePool[0] ?? pool.find((v) => v !== (malePool[0] ?? pool[0])) ?? pool[0],
+    judge:
+      malePool[1] ??
+      malePool[0] ??
+      pool.find((v) => v !== (femalePool[0] ?? pool[1])) ??
+      pool[0],
   };
 
-  // Nullish coalescing (`??`): falls back to pool[0] if pool[indexMap[speaker]] is undefined
-  const voice = pool[indexMap[speaker]] ?? pool[0];
+  const voice = voiceMap[speaker] ?? pool[0];
 
   return {
     voice,

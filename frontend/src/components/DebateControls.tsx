@@ -11,7 +11,7 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
-import type { HealthStatus, ResearchStatus, TopicBrief } from '../types/debate';
+import type { HealthStatus, LLMProvider, ResearchStatus, TopicBrief } from '../types/debate';
 
 // Props passed from App.tsx into the top header and debate controls bar
 interface DebateControlsProps {
@@ -22,6 +22,7 @@ interface DebateControlsProps {
   isDebating: boolean;
   health: HealthStatus | null;
   healthLoading: boolean;
+  availableModels: Record<LLMProvider, string[]>;
   providerSwitching: boolean;
   researchStatus: ResearchStatus | null;
   topicBrief: TopicBrief | null;
@@ -34,7 +35,7 @@ interface DebateControlsProps {
   onStart: () => void;
   onStop: () => void;
   onRefreshHealth: () => void;
-  onSwitchProvider: (provider: 'ollama' | 'nvidia') => void;
+  onSwitchProvider: (provider: LLMProvider, model?: string) => void;
   onSpeechEnabledChange: (enabled: boolean) => void;
   onToggleMute: () => void;
 }
@@ -50,6 +51,7 @@ export function DebateControls({
   isDebating,
   health,
   healthLoading,
+  availableModels,
   providerSwitching,
   researchStatus,
   topicBrief,
@@ -68,11 +70,29 @@ export function DebateControls({
 }: DebateControlsProps) {
   // Coerce `health?.ollama_connected` (boolean | undefined) into a strict boolean
   const isOllamaConnected = Boolean(health?.ollama_connected);
-  const isNvidia =
+  const activeProvider: LLMProvider =
     health?.provider === 'nvidia' ||
-    Boolean(health?.model?.toLowerCase().startsWith('nvidia/'));
-  const providerLabel = isNvidia ? 'NVIDIA' : 'Ollama';
+    health?.provider === 'openrouter' ||
+    health?.provider === 'glm' ||
+    health?.provider === 'ollama'
+      ? health.provider
+      : health?.model?.toLowerCase().startsWith('nvidia/')
+        ? 'nvidia'
+        : 'ollama';
+  const PROVIDER_LABELS: Record<LLMProvider, string> = {
+    ollama: 'Ollama',
+    nvidia: 'NVIDIA',
+    openrouter: 'OpenRouter',
+    glm: 'GLM',
+  };
+  const providerLabel = PROVIDER_LABELS[activeProvider];
   const isModelLocked = Boolean(isDebating || health?.session_locked);
+  const currentModel = health?.model || '';
+  const modelOptions = Array.from(
+    new Set(
+      [currentModel, ...(availableModels[activeProvider] ?? [])].filter(Boolean)
+    )
+  );
 
   // Local UI state for opening/closing the Web Search dropdown menu
   const [searchMenuOpen, setSearchMenuOpen] = useState(false);
@@ -149,9 +169,29 @@ export function DebateControls({
                 {healthLoading
                   ? 'Checking...'
                   : isOllamaConnected
-                    ? `${providerLabel}: ${health?.model || 'Connected'}`
+                    ? `${providerLabel}:`
                     : `${providerLabel} Disconnected`}
               </span>
+              {!healthLoading && isOllamaConnected && modelOptions.length > 0 && (
+                <select
+                  aria-label="Select LLM model"
+                  value={currentModel}
+                  disabled={isModelLocked || providerSwitching}
+                  onChange={(e) => onSwitchProvider(activeProvider, e.target.value)}
+                  className="max-w-[190px] truncate rounded-xs border border-[#d6d3cd] bg-[#f8f7f4] px-1.5 py-0.5 text-[11px] font-medium text-gray-800 focus:border-gray-700 focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
+                  title={
+                    isModelLocked
+                      ? 'Model locked during active session'
+                      : 'Select model for active provider'
+                  }
+                >
+                  {modelOptions.map((m) => (
+                    <option key={m} value={m}>
+                      {m}
+                    </option>
+                  ))}
+                </select>
+              )}
               {isModelLocked && (
                 <Lock
                   className="h-3 w-3 shrink-0 text-gray-500"
@@ -170,46 +210,35 @@ export function DebateControls({
                 />
               </button>
 
-              {/* Compact Provider Switcher (Ollama <-> NVIDIA) */}
+              {/* Compact Provider Switcher (Ollama / NVIDIA / OpenRouter / GLM) */}
               <div
                 className="ml-1 inline-flex items-center rounded-sm border border-[#d6d3cd] bg-[#f8f7f4] p-0.5"
                 role="group"
                 aria-label="Switch LLM provider"
               >
-                <button
-                  type="button"
-                  disabled={isModelLocked || providerSwitching || !isNvidia}
-                  onClick={() => onSwitchProvider('ollama')}
-                  className={`rounded-xs px-1.5 py-0.5 text-[10px] font-semibold transition-colors disabled:cursor-not-allowed ${
-                    !isNvidia
-                      ? 'bg-[#111827] text-white'
-                      : 'text-gray-700 hover:bg-white disabled:opacity-50'
-                  }`}
-                  title={
-                    isModelLocked
-                      ? 'Model locked during active session'
-                      : 'Switch provider to Ollama'
-                  }
-                >
-                  Ollama
-                </button>
-                <button
-                  type="button"
-                  disabled={isModelLocked || providerSwitching || isNvidia}
-                  onClick={() => onSwitchProvider('nvidia')}
-                  className={`rounded-xs px-1.5 py-0.5 text-[10px] font-semibold transition-colors disabled:cursor-not-allowed ${
-                    isNvidia
-                      ? 'bg-[#111827] text-white'
-                      : 'text-gray-700 hover:bg-white disabled:opacity-50'
-                  }`}
-                  title={
-                    isModelLocked
-                      ? 'Model locked during active session'
-                      : 'Switch provider to NVIDIA'
-                  }
-                >
-                  NVIDIA
-                </button>
+                {(['ollama', 'nvidia', 'openrouter', 'glm'] as const).map((prov) => {
+                  const isActive = activeProvider === prov;
+                  return (
+                    <button
+                      key={prov}
+                      type="button"
+                      disabled={isModelLocked || providerSwitching || isActive}
+                      onClick={() => onSwitchProvider(prov)}
+                      className={`rounded-xs px-1.5 py-0.5 text-[10px] font-semibold transition-colors disabled:cursor-not-allowed ${
+                        isActive
+                          ? 'bg-[#111827] text-white'
+                          : 'text-gray-700 hover:bg-white disabled:opacity-50'
+                      }`}
+                      title={
+                        isModelLocked
+                          ? 'Model locked during active session'
+                          : `Switch provider to ${PROVIDER_LABELS[prov]}`
+                      }
+                    >
+                      {PROVIDER_LABELS[prov]}
+                    </button>
+                  );
+                })}
               </div>
             </div>
 
