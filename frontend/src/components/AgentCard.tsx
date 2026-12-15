@@ -74,7 +74,7 @@ export function AgentCard({
 
   return (
     <section
-      className={`flex flex-col rounded-xl border bg-white p-5 transition-colors ${activeBorder}`}
+      className={`flex min-w-0 flex-col rounded-xl border bg-white p-5 transition-colors ${activeBorder}`}
     >
       {/* Card Header: Avatar, Name, Pro/Con Badge, Role, and Live Status Pill */}
       <div className="flex items-start justify-between gap-3 border-b border-gray-100 pb-4">
@@ -121,7 +121,7 @@ export function AgentCard({
       </div>
 
       {/* Latest Argument / Response Box */}
-      <div className="mt-4 flex-1 rounded-lg border border-gray-100 bg-gray-50/60 p-3.5">
+      <div className="mt-4 min-w-0 flex-1 rounded-lg border border-gray-100 bg-gray-50/60 p-3.5">
         {status === 'thinking' ? (
           <div className="space-y-2">
             <div className="text-xs font-medium text-amber-700">
@@ -141,7 +141,7 @@ export function AgentCard({
               Round {latestMessage.round} –{' '}
               {isAffirmative ? 'Argument' : 'Response'}
             </div>
-            <p className="whitespace-pre-wrap text-sm leading-relaxed text-gray-800">
+            <p className="whitespace-pre-wrap [overflow-wrap:anywhere] text-sm leading-relaxed text-gray-800">
               {latestMessage.content}
             </p>
           </div>

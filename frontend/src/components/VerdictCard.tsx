@@ -45,7 +45,7 @@ export function VerdictCard({
         : 'border-slate-200 bg-slate-50 text-slate-900';
 
   return (
-    <section className="flex flex-col rounded-xl border border-gray-200 bg-white">
+    <section className="flex min-w-0 flex-col rounded-xl border border-gray-200 bg-white">
       <div className="flex items-center justify-between border-b border-gray-200 px-5 py-3.5">
         <h2 className="text-sm font-semibold text-gray-900">Final Verdict</h2>
         {verdict && speechSupported && (
@@ -107,7 +107,7 @@ export function VerdictCard({
                 <h3 className="text-xs font-semibold uppercase tracking-wide text-gray-500">
                   Summary
                 </h3>
-                <p className="mt-1 whitespace-pre-wrap text-sm leading-relaxed text-gray-800">
+                <p className="mt-1 whitespace-pre-wrap [overflow-wrap:anywhere] text-sm leading-relaxed text-gray-800">
                   {verdict.reasoning}
                 </p>
               </div>
@@ -117,7 +117,7 @@ export function VerdictCard({
                   <h4 className="text-xs font-medium text-emerald-700">
                     Affirmative Feedback
                   </h4>
-                  <p className="mt-0.5 text-xs leading-relaxed text-gray-700">
+                  <p className="mt-0.5 [overflow-wrap:anywhere] text-xs leading-relaxed text-gray-700">
                     {verdict.affirmative_feedback}
                   </p>
                 </div>
@@ -125,7 +125,7 @@ export function VerdictCard({
                   <h4 className="text-xs font-medium text-rose-700">
                     Negative Feedback
                   </h4>
-                  <p className="mt-0.5 text-xs leading-relaxed text-gray-700">
+                  <p className="mt-0.5 [overflow-wrap:anywhere] text-xs leading-relaxed text-gray-700">
                     {verdict.negative_feedback}
                   </p>
                 </div>

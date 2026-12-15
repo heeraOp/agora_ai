@@ -157,6 +157,12 @@ export function App() {
             currentRound={debate.currentRound}
             totalRounds={rounds}
             messageCount={debate.messages.length}
+            latestAffirmative={
+              affirmativeMessages[affirmativeMessages.length - 1] ?? null
+            }
+            latestNegative={
+              negativeMessages[negativeMessages.length - 1] ?? null
+            }
             verdict={debate.verdict}
           />
 

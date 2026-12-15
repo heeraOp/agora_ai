@@ -38,7 +38,7 @@ export function Transcript({
   };
 
   return (
-    <section className="flex flex-col rounded-xl border border-gray-200 bg-white">
+    <section className="flex min-w-0 flex-col rounded-xl border border-gray-200 bg-white">
       {/* Transcript Header */}
       <div className="flex items-center justify-between border-b border-gray-200 px-5 py-3.5">
         <h2 className="text-sm font-semibold text-gray-900">
@@ -123,7 +123,7 @@ export function Transcript({
                 </div>
 
                 {/* Full Argument Text */}
-                <p className="mt-2 whitespace-pre-wrap text-sm leading-relaxed text-gray-800">
+                <p className="mt-2 whitespace-pre-wrap [overflow-wrap:anywhere] text-sm leading-relaxed text-gray-800">
                   {msg.content}
                 </p>
 
@@ -200,7 +200,7 @@ export function Transcript({
                 )}
               </div>
 
-              <p className="mt-2 whitespace-pre-wrap text-sm leading-relaxed text-gray-800">
+              <p className="mt-2 whitespace-pre-wrap [overflow-wrap:anywhere] text-sm leading-relaxed text-gray-800">
                 {verdict.reasoning}
               </p>
             </article>

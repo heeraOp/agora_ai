@@ -50,6 +50,15 @@ export interface DebateMessage {
   sources?: DebateSource[]; // Optional web search citations used for this argument
 }
 
+// Structured side-by-side comparison produced by the AI Judge for a single criterion
+export interface PointComparison {
+  criterion: string; // Evaluation dimension (e.g., "Evidence Quality", "Economic Impact")
+  affirmative_point: string; // Summary of Pro's argument on this criterion
+  negative_point: string; // Summary of Con's argument on this criterion
+  verdict_note: string; // Judge's fact-check or reasoning note comparing both sides
+  edge: 'Affirmative' | 'Negative' | 'Tie'; // Union type indicating which side won this point
+}
+
 // Payload for SSE "event: verdict" when the AI Judge finishes scoring
 export interface DebateVerdict {
   winner: 'Affirmative' | 'Negative' | 'Draw'; // Union type ensuring winner is one of the 3 exact outcomes
@@ -58,6 +67,8 @@ export interface DebateVerdict {
   reasoning: string; // Judge's explanation of why the winner was chosen
   affirmative_feedback: string; // Specific strengths/improvements for Pro
   negative_feedback: string; // Specific strengths/improvements for Con
+  point_comparisons?: PointComparison[]; // Optional structured Pro vs Con point comparisons
+  verification_sources?: DebateSource[]; // Optional web search sources used by the Judge to fact-check
 }
 
 // Payload for SSE "event: done" when the stream finishes normally

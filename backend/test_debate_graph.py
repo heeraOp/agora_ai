@@ -31,7 +31,15 @@ class FakeLLM:
                     '{"winner": "Affirmative", "affirmative_score": 84, '
                     '"negative_score": 79, "reasoning": "Clear rebuttal.", '
                     '"affirmative_feedback": "Strong evidence.", '
-                    '"negative_feedback": "Good counterpoints."}'
+                    '"negative_feedback": "Good counterpoints.", '
+                    '"point_comparisons": ['
+                    '{"criterion": "Use of Evidence", "affirmative_point": "Cited open-source adoption.", '
+                    '"negative_point": "Raised misuse risks.", "verdict_note": "Verified adoption data.", "edge": "Affirmative"},'
+                    '{"criterion": "Security & Risk", "affirmative_point": "Community audits.", '
+                    '"negative_point": "Lack of enforcement.", "verdict_note": "Valid concern on enforcement.", "edge": "Negative"},'
+                    '{"criterion": "Clarity", "affirmative_point": "Clear thesis.", '
+                    '"negative_point": "Clear rebuttal.", "verdict_note": "Both sides were clear.", "edge": "Tie"}'
+                    ']}'
                 )
             )
         if "Affirmative (Pro)" in system_prompt:
@@ -84,6 +92,9 @@ def test_round_transitions_and_message_ordering(rounds: int):
     assert final_state["next_speaker"] == "end"
     assert final_state["verdict"] is not None
     assert final_state["verdict"]["winner"] == "Affirmative"
+    assert len(final_state["verdict"]["point_comparisons"]) == 3
+    assert len(final_state["verdict"]["verification_sources"]) == 2
+    assert final_state["verdict"]["verification_sources"][0]["url"].startswith("https://example.com/judge/")
 
     # Check exact alternating order: Affirmative (round r), Negative (round r)
     for idx, msg in enumerate(messages):
@@ -111,6 +122,33 @@ def test_web_search_disabled_sets_empty_sources():
     final_state, _ = _run_graph_sync(rounds=1, web_search_enabled=False)
     for msg in final_state["messages"]:
         assert msg["sources"] == []
+    assert final_state["verdict"] is not None
+    assert final_state["verdict"]["verification_sources"] == []
+
+
+def test_judge_query_and_point_comparisons_fallback():
+    """Verify judge search query and robust point_comparisons parsing/fallback."""
+    assert "facts evidence analysis" in web_search._build_query("Universal basic income", "judge")
+
+    # Missing point_comparisons falls back cleanly to 3 structured items
+    fallback_verdict = dg.parse_judge_verdict(
+        '{"winner": "Negative", "affirmative_score": 70, "negative_score": 82, "reasoning": "Stronger."} '
+    )
+    assert fallback_verdict["winner"] == "Negative"
+    assert len(fallback_verdict["point_comparisons"]) == 3
+    assert all(item["edge"] == "Negative" for item in fallback_verdict["point_comparisons"])
+
+    # Edge aliases ("pro", "con", "draw") normalize cleanly
+    aliased_verdict = dg.parse_judge_verdict(
+        '{"winner": "Draw", "affirmative_score": 75, "negative_score": 75, '
+        '"point_comparisons": ['
+        '{"criterion": "Logic", "affirmative_point": "A", "negative_point": "B", "verdict_note": "N", "edge": "pro"},'
+        '{"criterion": "Risk", "affirmative_point": "C", "negative_point": "D", "verdict_note": "M", "edge": "con"},'
+        '{"criterion": "Tone", "affirmative_point": "E", "negative_point": "F", "verdict_note": "K", "edge": "draw"}'
+        ']}'
+    )
+    edges = [c["edge"] for c in aliased_verdict["point_comparisons"]]
+    assert edges == ["Affirmative", "Negative", "Tie"]
 
 
 def test_web_search_error_returns_empty_list():
@@ -142,6 +180,46 @@ def test_web_search_filters_non_https_and_deduplicates():
     assert len(results) == 2
     assert results[0]["url"] == "https://example.com/1"
     assert results[1]["url"] == "https://example.com/2"
+
+
+def test_web_search_reliability_ranking_exclusion_distinct_and_cap():
+    """Verify social/forum exclusion, authoritative domain ranking, distinct-domain selection, and max-3 cap."""
+    fake_raw = [
+        {"title": "Reddit thread on AI", "href": "https://www.reddit.com/r/MachineLearning/1", "body": "Forum discussion with long snippet text."},
+        {"title": "Quora opinion on AI", "href": "https://quora.com/ai-open-source", "body": "User Q&A opinion with long snippet text."},
+        {"title": "Pinterest board", "href": "https://www.pinterest.co.uk/pin/123", "body": "Pin image."},
+        {"title": "YouTube video", "href": "https://youtube.com/watch?v=abc", "body": "Video link."},
+        {"title": "Generic Tech Blog", "href": "https://randomblog.com/ai-post", "body": "Short blog post."},
+        {"title": "Nature Study 1", "href": "https://www.nature.com/articles/s1", "body": "Peer-reviewed study analyzing open-source AI safety and benchmarks in detail."},
+        {"title": "Nature Study 2", "href": "https://nature.com/articles/s2", "body": "Second Nature article on open-source AI governance and reproducibility."},
+        {"title": "Stanford HAI Report", "href": "https://hai.stanford.edu/news/open-models", "body": "Academic policy analysis of foundation model transparency and risk."},
+        {"title": "NIST AI Framework", "href": "https://www.nist.gov/ai-risk", "body": "Government standards and empirical evaluation of AI model openness."},
+        {"title": "Brookings Analysis", "href": "https://www.brookings.edu/articles/open-ai", "body": "Policy research on open-weight AI systems and economic impact."},
+    ]
+
+    class FakeDDGS:
+        def __init__(self, timeout: int = 6) -> None:
+            pass
+
+        def text(self, query: str, max_results: int = 12):
+            assert max_results == 12
+            return fake_raw
+
+    with patch.object(web_search, "DDGS", FakeDDGS):
+        # Even if max_results=5 is requested, cap strictly at 3
+        results = web_search.search_web_sources("Should AI be open-source?", "judge", max_results=5)
+
+    assert len(results) == 3
+    urls = [r["url"] for r in results]
+
+    # Excluded social/forum/video domains must never appear
+    assert not any("reddit.com" in u or "quora.com" in u or "pinterest" in u or "youtube.com" in u for u in urls)
+
+    # Top 3 should be authoritative & distinct domains (nature.com once, stanford.edu, nist.gov or brookings.edu)
+    hosts = [web_search._extract_host(u) for u in urls]
+    assert len(set(hosts)) == 3
+    assert "randomblog.com" not in hosts
+    assert "nature.com" in hosts
 
 
 def test_debate_request_validation():

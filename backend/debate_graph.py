@@ -67,6 +67,16 @@ class DebateMessage(TypedDict):
     timestamp: str      # UTC time when this turn finished
 
 
+class PointComparison(TypedDict):
+    """A single criterion comparing Affirmative (Pro) vs Negative (Con) claims."""
+
+    criterion: str          # Short label (e.g. "Evidence & Facts", "Rebuttal Strength")
+    affirmative_point: str  # Concise summary of Affirmative's stance on this criterion
+    negative_point: str     # Concise summary of Negative's stance on this criterion
+    verdict_note: str       # Judge's objective fact-check note on who had stronger support
+    edge: Literal["Affirmative", "Negative", "Tie"]  # Which side won this point
+
+
 class DebateVerdict(TypedDict):
     """Structured final evaluation produced by the Judge agent."""
 
@@ -76,6 +86,8 @@ class DebateVerdict(TypedDict):
     reasoning: str              # Short explanation of why the Judge decided this way
     affirmative_feedback: str   # Constructive tip for Affirmative
     negative_feedback: str      # Constructive tip for Negative
+    point_comparisons: list[PointComparison]  # 3-4 structured Pro vs Con comparisons
+    verification_sources: list[WebSource]     # Real web sources checked by the Judge
 
 
 class DebateState(TypedDict):
@@ -104,7 +116,7 @@ Your job is to argue AGAINST the debate topic by challenging the Affirmative's c
 - Speak directly as the debater; do not include meta-commentary or stage directions."""
 
 JUDGE_SYSTEM_PROMPT = """You are an impartial AI Debate Judge.
-Evaluate the full debate transcript objectively based on logic, evidence, rebuttal quality, and persuasiveness.
+Evaluate the full debate transcript objectively based on logic, evidence, fact-checking against verification sources, rebuttal quality, and persuasiveness.
 
 You MUST respond with ONLY a valid JSON object (no extra text before or after) matching this exact schema:
 {
@@ -113,8 +125,18 @@ You MUST respond with ONLY a valid JSON object (no extra text before or after) m
   "negative_score": <integer 0-100>,
   "reasoning": "<2-4 sentences explaining the decision>",
   "affirmative_feedback": "<1-2 sentences of constructive feedback for Affirmative>",
-  "negative_feedback": "<1-2 sentences of constructive feedback for Negative>"
-}"""
+  "negative_feedback": "<1-2 sentences of constructive feedback for Negative>",
+  "point_comparisons": [
+    {
+      "criterion": "<short criterion name, e.g. Argument Clarity, Use of Evidence, Rebuttal Strength>",
+      "affirmative_point": "<1 sentence summarizing Affirmative's claim on this point>",
+      "negative_point": "<1 sentence summarizing Negative's claim on this point>",
+      "verdict_note": "<1 sentence fact-checking both claims and explaining the edge>",
+      "edge": "Affirmative" | "Negative" | "Tie"
+    }
+  ]
+}
+Include 3 to 4 items in "point_comparisons"."""
 
 
 def _now_iso() -> str:
@@ -164,7 +186,80 @@ def _clamp_score(value: Any, default: int = 50) -> int:
     return max(0, min(100, score))
 
 
-def parse_judge_verdict(raw_text: str) -> DebateVerdict:
+def _normalize_edge(raw_edge: Any) -> Literal["Affirmative", "Negative", "Tie"]:
+    """Normalize a point-comparison edge value to 'Affirmative', 'Negative', or 'Tie'."""
+    val = str(raw_edge or "").strip().lower()
+    if val in ("affirmative", "pro"):
+        return "Affirmative"
+    if val in ("negative", "con"):
+        return "Negative"
+    return "Tie"
+
+
+def _parse_point_comparisons(
+    raw_items: Any,
+    winner: Literal["Affirmative", "Negative", "Draw"],
+) -> list[PointComparison]:
+    """Validate and normalize the Judge's point-by-point comparisons with a clean fallback."""
+    comparisons: list[PointComparison] = []
+    if isinstance(raw_items, list):
+        for item in raw_items:
+            if not isinstance(item, dict):
+                continue
+            criterion = str(item.get("criterion") or "").strip()
+            aff_pt = str(item.get("affirmative_point") or "").strip()
+            neg_pt = str(item.get("negative_point") or "").strip()
+            note = str(item.get("verdict_note") or "").strip()
+            if not (criterion and (aff_pt or neg_pt)):
+                continue
+            comparisons.append(
+                {
+                    "criterion": criterion,
+                    "affirmative_point": aff_pt or "Supported the motion on this point.",
+                    "negative_point": neg_pt or "Challenged the motion on this point.",
+                    "verdict_note": note or "Evaluated against the debate transcript.",
+                    "edge": _normalize_edge(item.get("edge")),
+                }
+            )
+            if len(comparisons) >= 4:
+                break
+
+    if comparisons:
+        return comparisons
+
+    # Clean fallback list if the model omitted or malformed `point_comparisons`.
+    default_edge: Literal["Affirmative", "Negative", "Tie"] = (
+        "Tie" if winner == "Draw" else winner
+    )
+    return [
+        {
+            "criterion": "Argument Clarity",
+            "affirmative_point": "Presented structured reasons in favour of the motion.",
+            "negative_point": "Presented structured counterarguments against the motion.",
+            "verdict_note": "Both sides articulated clear opening positions.",
+            "edge": default_edge,
+        },
+        {
+            "criterion": "Use of Evidence",
+            "affirmative_point": "Cited examples and supporting context for the motion.",
+            "negative_point": "Highlighted risks and counterexamples against the motion.",
+            "verdict_note": "Evaluated factual grounding across both sides' claims.",
+            "edge": default_edge,
+        },
+        {
+            "criterion": "Rebuttal Strength",
+            "affirmative_point": "Addressed opposing concerns raised during the debate.",
+            "negative_point": "Challenged core assumptions in the Affirmative case.",
+            "verdict_note": "Weighed direct engagement with opposing arguments.",
+            "edge": default_edge,
+        },
+    ]
+
+
+def parse_judge_verdict(
+    raw_text: str,
+    verification_sources: list[WebSource] | None = None,
+) -> DebateVerdict:
     """Parse the Judge's JSON output robustly, handling markdown fences and minor formatting issues."""
     # First remove any <think> blocks and extra surrounding whitespace.
     cleaned = _clean_model_text(raw_text)
@@ -227,6 +322,11 @@ def parse_judge_verdict(raw_text: str) -> DebateVerdict:
             data.get("negative_feedback")
             or "Presented clear counterarguments against the motion."
         ).strip(),
+        point_comparisons=_parse_point_comparisons(
+            data.get("point_comparisons"),
+            winner=winner,
+        ),
+        verification_sources=list(verification_sources or []),
     )
 
 
@@ -346,16 +446,32 @@ async def negative_node(state: DebateState) -> dict[str, Any]:
 
 
 async def judge_node(state: DebateState) -> dict[str, Any]:
-    """Node 3: Impartial Judge evaluates the complete transcript and returns a JSON verdict."""
+    """Node 3: Impartial Judge fact-checks both sides and returns a structured JSON verdict."""
     # Lower temperature helps the Judge produce consistent, valid JSON.
     llm = get_llm(temperature=0.2)
     transcript = _format_transcript(state["messages"])
 
+    # Optionally fetch neutral verification sources so the Judge can fact-check both sides.
+    verification_sources: list[WebSource] = []
+    if state.get("web_search", True):
+        raw_sources = await asearch_web_sources(
+            state["topic"],
+            "judge",
+            max_results=state.get("max_sources", 3),
+        )
+        verification_sources = [
+            {"title": s["title"], "url": s["url"], "snippet": s["snippet"]}
+            for s in raw_sources
+        ]
+
+    sources_block = _format_sources_for_prompt(verification_sources)
     user_prompt = (
         f"Debate Topic: {state['topic']}\n"
         f"Total Rounds: {state['max_rounds']}\n\n"
-        f"Full Debate Transcript:\n{transcript}\n\n"
-        "Evaluate both sides and return ONLY the JSON verdict."
+        f"Full Debate Transcript:\n{transcript}"
+        f"{sources_block}\n\n"
+        "Fact-check both sides' claims against the verification sources (if provided), "
+        "compare them point-by-point, and return ONLY the JSON verdict."
     )
 
     response = await llm.ainvoke(
@@ -365,7 +481,10 @@ async def judge_node(state: DebateState) -> dict[str, Any]:
         ]
     )
 
-    verdict = parse_judge_verdict(str(response.content))
+    verdict = parse_judge_verdict(
+        str(response.content),
+        verification_sources=verification_sources,
+    )
     return {
         "verdict": verdict,
         "next_speaker": "end",
