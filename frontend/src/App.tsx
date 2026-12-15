@@ -121,7 +121,7 @@ export function App() {
   // Combine backend status ('idle' | 'thinking') with audio status ('speaking')
   // so an agent shows "Speaking" while its audio is actively playing in the browser.
   const getDisplayStatus = (agent: AgentId): AgentDisplayStatus => {
-    if (speech.speakingSpeaker === agent) return 'speaking';
+    if (speech.speakingSpeaker === agent && !speech.isPaused) return 'speaking';
     return debate.agentStatuses[agent];
   };
 
@@ -140,6 +140,11 @@ export function App() {
   // Replay an individual debater message on demand
   const handleReplayMessage = (msg: DebateMessage) => {
     speech.replaySpeech(msg.content, msg.agent, msg.id);
+  };
+
+  // Toggle play/pause for a specific argument message
+  const handleTogglePlayPauseMessage = (msg: DebateMessage) => {
+    speech.togglePlayPause(msg.content, msg.agent, msg.id);
   };
 
   // Replay the Judge's verdict on demand
@@ -227,7 +232,10 @@ export function App() {
               messages={affirmativeMessages}
               speechSupported={speech.speechSupported}
               isMuted={speech.isMuted}
+              speakingMessageId={speech.speakingMessageId}
+              isPaused={speech.isPaused}
               onReplay={handleReplayMessage}
+              onTogglePlayPause={handleTogglePlayPauseMessage}
             />
 
             {/* Center: AI Judge (Moderator & Evaluator) */}
@@ -256,7 +264,10 @@ export function App() {
               messages={negativeMessages}
               speechSupported={speech.speechSupported}
               isMuted={speech.isMuted}
+              speakingMessageId={speech.speakingMessageId}
+              isPaused={speech.isPaused}
               onReplay={handleReplayMessage}
+              onTogglePlayPause={handleTogglePlayPauseMessage}
             />
           </div>
 

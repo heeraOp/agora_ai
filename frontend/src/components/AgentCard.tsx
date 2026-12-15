@@ -2,6 +2,7 @@ import { useState } from 'react';
 import {
   ChevronDown,
   ExternalLink,
+  Pause,
   Play,
   Volume2,
 } from 'lucide-react';
@@ -19,7 +20,10 @@ interface AgentCardProps {
   messages: DebateMessage[];
   speechSupported: boolean;
   isMuted: boolean;
+  speakingMessageId: string | null;
+  isPaused: boolean;
   onReplay: (message: DebateMessage) => void;
+  onTogglePlayPause: (message: DebateMessage) => void;
 }
 
 // TypeScript `Record<AgentDisplayStatus, string>` guarantees all 3 union values
@@ -70,7 +74,10 @@ export function AgentCard({
   messages,
   speechSupported,
   isMuted,
+  speakingMessageId,
+  isPaused,
   onReplay,
+  onTogglePlayPause,
 }: AgentCardProps) {
   const isAffirmative = side === 'affirmative';
   // Nullish coalescing (`??`): safely falls back to `null` when `messages` is empty
@@ -170,25 +177,12 @@ export function AgentCard({
           </div>
         ) : latestMessage ? (
           <div className="space-y-3">
-            {/* Round Subheader + Top-Right Replay Button */}
+            {/* Round Subheader */}
             <div className="flex items-center justify-between gap-2">
               <span className="text-[11px] font-semibold tracking-wider uppercase text-gray-600">
                 ROUND {latestMessage.round} —{' '}
                 {isAffirmative ? 'ARGUMENT' : 'RESPONSE'}
               </span>
-
-              {speechSupported && (
-                <button
-                  type="button"
-                  onClick={() => onReplay(latestMessage)}
-                  disabled={isMuted}
-                  className="inline-flex items-center gap-1 rounded-sm border border-[#d6d3cd] bg-white px-2 py-0.5 text-xs font-medium text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50"
-                  title={isMuted ? 'Unmute to replay speech' : 'Replay argument'}
-                >
-                  <Volume2 className="h-3 w-3" />
-                  <span>Replay</span>
-                </button>
-              )}
             </div>
 
             {/* Bold Serif Lead Quote */}
@@ -238,34 +232,55 @@ export function AgentCard({
         </div>
       )}
 
-      {/* Bottom Action Row: Replay, Listen, Sources (N) toggle, and X / N Round Counter */}
+      {/* Bottom Action Row: Play/Pause, Listen, Sources (N) toggle, and X / N Round Counter */}
       <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[#e5e2dc] pt-3">
         <div className="flex flex-wrap items-center gap-1.5">
-          {speechSupported && latestMessage && (
-            <>
-              <button
-                type="button"
-                onClick={() => onReplay(latestMessage)}
-                disabled={isMuted}
-                className="inline-flex items-center gap-1 rounded-sm border border-[#d6d3cd] bg-white px-2.5 py-1 text-xs font-medium text-gray-800 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50"
-                title={isMuted ? 'Unmute to replay speech' : 'Replay argument'}
-              >
-                <Play className="h-3 w-3 fill-current" />
-                <span>Replay</span>
-              </button>
+          {speechSupported && latestMessage && (() => {
+            const isSpeakingThis = speakingMessageId === latestMessage.id;
+            const showPause = isSpeakingThis && !isPaused;
+            return (
+              <>
+                <button
+                  type="button"
+                  onClick={() => onTogglePlayPause(latestMessage)}
+                  disabled={isMuted}
+                  className="inline-flex items-center gap-1 rounded-sm border border-[#d6d3cd] bg-white px-2.5 py-1 text-xs font-medium text-gray-800 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50"
+                  title={
+                    isMuted
+                      ? 'Unmute to control speech'
+                      : showPause
+                        ? 'Pause speech'
+                        : isSpeakingThis && isPaused
+                          ? 'Resume speech'
+                          : 'Play argument'
+                  }
+                >
+                  {showPause ? (
+                    <>
+                      <Pause className="h-3 w-3 fill-current" />
+                      <span>Pause</span>
+                    </>
+                  ) : (
+                    <>
+                      <Play className="h-3 w-3 fill-current" />
+                      <span>Play</span>
+                    </>
+                  )}
+                </button>
 
-              <button
-                type="button"
-                onClick={() => onReplay(latestMessage)}
-                disabled={isMuted}
-                className="inline-flex items-center gap-1 rounded-sm border border-[#d6d3cd] bg-white px-2.5 py-1 text-xs font-medium text-gray-800 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50"
-                title={isMuted ? 'Unmute to listen' : 'Listen to argument'}
-              >
-                <Volume2 className="h-3 w-3" />
-                <span>Listen</span>
-              </button>
-            </>
-          )}
+                <button
+                  type="button"
+                  onClick={() => onReplay(latestMessage)}
+                  disabled={isMuted}
+                  className="inline-flex items-center gap-1 rounded-sm border border-[#d6d3cd] bg-white px-2.5 py-1 text-xs font-medium text-gray-800 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50"
+                  title={isMuted ? 'Unmute to listen' : 'Listen from beginning'}
+                >
+                  <Volume2 className="h-3 w-3" />
+                  <span>Listen</span>
+                </button>
+              </>
+            );
+          })()}
 
           {sources.length > 0 && (
             <button
