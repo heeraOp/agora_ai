@@ -38,6 +38,7 @@ DEFAULT_GLM_MODEL = "glm-4.5-flash"
 # Reasoning models can spend well over a minute thinking before emitting JSON; the
 # client's 60s default causes false timeouts, so allow a larger, env-tunable window.
 DEFAULT_NVIDIA_TIMEOUT_SECONDS = 180.0
+DEFAULT_CLOUD_TIMEOUT_SECONDS = 120.0
 
 # Runtime overrides set via `POST /api/provider` (None falls back to env vars).
 _ACTIVE_PROVIDER_OVERRIDE: str | None = None
@@ -60,6 +61,7 @@ class LLMConfig:
     glm_api_key: str | None = None
     glm_model: str = DEFAULT_GLM_MODEL
     glm_base_url: str = DEFAULT_GLM_BASE_URL
+    ollama_api_key: str | None = None
 
 
 def get_llm_config() -> LLMConfig:
@@ -84,6 +86,7 @@ def get_llm_config() -> LLMConfig:
         glm_api_key=os.getenv("GLM_API_KEY", "").strip() or None,
         glm_model=_ACTIVE_MODEL_OVERRIDES.get("glm") or os.getenv("GLM_MODEL", DEFAULT_GLM_MODEL).strip(),
         glm_base_url=os.getenv("GLM_BASE_URL", DEFAULT_GLM_BASE_URL).strip(),
+        ollama_api_key=os.getenv("OLLAMA_API_KEY", "").strip() or None,
     )
 
 
@@ -130,22 +133,30 @@ def set_active_provider(provider: str, model: str | None = None) -> LLMConfig:
             )
 
     _ACTIVE_PROVIDER_OVERRIDE = normalized
-    cleaned_model = (model or "").strip()
-    if cleaned_model:
-        _ACTIVE_MODEL_OVERRIDES[normalized] = cleaned_model
+    if model is not None:
+        if any(ord(ch) < 32 or ord(ch) == 127 for ch in model):
+            raise ValueError("Model name must not contain control characters.")
+        cleaned_model = model.strip()
+        if cleaned_model:
+            _ACTIVE_MODEL_OVERRIDES[normalized] = cleaned_model
     return get_llm_config()
+
+
+def _timeout_seconds(env_var: str, default: float) -> float:
+    """Resolve a provider transport timeout from env, tolerating unset or invalid values."""
+    raw = os.getenv(env_var, "").strip()
+    if not raw:
+        return default
+    try:
+        value = float(raw)
+    except ValueError:
+        return default
+    return value if value > 0 else default
 
 
 def _nvidia_timeout_seconds() -> float:
     """Resolve the NVIDIA NIM transport timeout, tolerating unset or invalid env values."""
-    raw = os.getenv("NVIDIA_TIMEOUT_SECONDS", "").strip()
-    if not raw:
-        return DEFAULT_NVIDIA_TIMEOUT_SECONDS
-    try:
-        value = float(raw)
-    except ValueError:
-        return DEFAULT_NVIDIA_TIMEOUT_SECONDS
-    return value if value > 0 else DEFAULT_NVIDIA_TIMEOUT_SECONDS
+    return _timeout_seconds("NVIDIA_TIMEOUT_SECONDS", DEFAULT_NVIDIA_TIMEOUT_SECONDS)
 
 
 # `-> BaseChatModel` is a Python type hint: this function returns any LangChain chat model (Ollama, NVIDIA, etc.).
@@ -171,13 +182,17 @@ def get_llm(
     # Use the pinned config if provided; otherwise read the current settings from env / .env.
     config = config or get_llm_config()
 
-    # Option 1: Local Ollama (default). Connects to the Ollama server on your machine.
+    # Option 1: Local or authenticated remote Ollama.
     if config.provider == "ollama":
         ollama_kwargs: dict[str, object] = {
             "model": config.ollama_model,
             "base_url": config.ollama_base_url,
             "temperature": temperature,
         }
+        if not is_placeholder_key(config.ollama_api_key):
+            ollama_kwargs["client_kwargs"] = {
+                "headers": {"Authorization": f"Bearer {config.ollama_api_key}"}
+            }
         if max_tokens is not None:
             ollama_kwargs["num_predict"] = max_tokens
         return ChatOllama(**ollama_kwargs)  # type: ignore[arg-type]
@@ -220,7 +235,7 @@ def get_llm(
             base_url=config.openrouter_base_url,
             temperature=temperature,
             max_completion_tokens=max_tokens or 4096,
-            timeout=120.0,
+            timeout=_timeout_seconds("OPENROUTER_TIMEOUT_SECONDS", DEFAULT_CLOUD_TIMEOUT_SECONDS),
         )
 
     # Option 4: GLM / Z.AI (OpenAI-compatible API).
@@ -240,7 +255,7 @@ def get_llm(
             base_url=config.glm_base_url,
             temperature=temperature,
             max_completion_tokens=max_tokens or 4096,
-            timeout=120.0,
+            timeout=_timeout_seconds("GLM_TIMEOUT_SECONDS", DEFAULT_CLOUD_TIMEOUT_SECONDS),
         )
 
     raise ValueError(

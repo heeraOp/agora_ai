@@ -1,0 +1,60 @@
+services:
+  - type: web
+    name: cheirap-api
+    runtime: python
+    rootDir: backend
+    buildCommand: pip install -r requirements.txt
+    # Single worker is intentional: DEBATE_RUNS stores active SSE streams & replay buffers in memory.
+    startCommand: uvicorn main:app --host 0.0.0.0 --port $PORT --workers 1 --proxy-headers --forwarded-allow-ips="*"
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: ENVIRONMENT
+        value: production
+      - key: TRUST_PROXY_HEADERS
+        value: "true"
+      - key: ENABLE_DOCS
+        value: "false"
+      - key: ALLOW_PROVIDER_SWITCH
+        value: "true"
+      - key: RATE_LIMIT_ENABLED
+        value: "true"
+      - key: RATE_LIMIT_DEBATE_PER_MINUTE
+        value: "10"
+      - key: RATE_LIMIT_GENERAL_PER_MINUTE
+        value: "120"
+      - key: MAX_CONCURRENT_DEBATES
+        value: "5"
+      - key: MAX_STORED_DEBATE_RUNS
+        value: "100"
+      - key: DEBATE_RUN_TTL_SECONDS
+        value: "3600"
+      - key: DEBATE_TIMEOUT_SECONDS
+        value: "600"
+      - key: SSE_KEEPALIVE_SECONDS
+        value: "15"
+      - key: LLM_PROVIDER
+        value: openrouter
+      # Set your frontend URL(s) in Render Dashboard, e.g. https://cheirap.vercel.app
+      - key: CORS_ORIGINS
+        sync: false
+      - key: CORS_ORIGIN_REGEX
+        sync: false
+      # Optional API protection tokens (set to require Bearer / X-API-Key auth)
+      - key: API_AUTH_TOKEN
+        sync: false
+      - key: ADMIN_API_TOKEN
+        sync: false
+      # LLM & Search provider credentials (configure the provider you use)
+      - key: OPENROUTER_API_KEY
+        sync: false
+      - key: OPENROUTER_MODEL
+        value: meta-llama/llama-3.3-70b-instruct:free
+      - key: NVIDIA_API_KEY
+        sync: false
+      - key: GLM_API_KEY
+        sync: false
+      - key: TAVILY_API_KEY
+        sync: false
+      - key: FIRECRAWL_API_KEY
+        sync: false
