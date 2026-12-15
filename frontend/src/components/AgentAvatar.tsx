@@ -7,18 +7,18 @@ interface AgentAvatarProps {
 }
 
 /**
- * Circular avatar that tries to load `/avatars/<agent>.jpg` and falls back
+ * Square-rounded framed avatar that tries to load `/avatars/<agent>.jpg` and falls back
  * cleanly to a minimal inline SVG portrait if the image file is not present.
  */
 export function AgentAvatar({ agent, alt }: AgentAvatarProps) {
   const [imgFailed, setImgFailed] = useState(false);
 
-  const ringColor =
+  const frameColor =
     agent === 'affirmative'
-      ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+      ? 'border-[#c5d1c8] bg-[#eef2ef] text-emerald-800'
       : agent === 'negative'
-        ? 'border-rose-200 bg-rose-50 text-rose-700'
-        : 'border-slate-200 bg-slate-50 text-slate-700';
+        ? 'border-[#dcc5c2] bg-[#f5ebe9] text-rose-800'
+        : 'border-[#d8ceb8] bg-[#f3eee4] text-amber-900';
 
   if (!imgFailed) {
     return (
@@ -26,14 +26,14 @@ export function AgentAvatar({ agent, alt }: AgentAvatarProps) {
         src={`/avatars/${agent}.jpg`}
         alt={alt}
         onError={() => setImgFailed(true)}
-        className={`h-11 w-11 shrink-0 rounded-full border object-cover ${ringColor}`}
+        className={`h-11 w-11 shrink-0 rounded-sm border object-cover ${frameColor}`}
       />
     );
   }
 
   return (
     <div
-      className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full border ${ringColor}`}
+      className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-sm border ${frameColor}`}
       aria-label={alt}
     >
       <svg

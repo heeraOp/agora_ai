@@ -57,6 +57,8 @@ export interface PointComparison {
   negative_point: string; // Summary of Con's argument on this criterion
   verdict_note: string; // Judge's fact-check or reasoning note comparing both sides
   edge: 'Affirmative' | 'Negative' | 'Tie'; // Union type indicating which side won this point
+  affirmative_score?: number; // Optional 0.0–10.0 rating for Pro on this criterion
+  negative_score?: number; // Optional 0.0–10.0 rating for Con on this criterion
 }
 
 // Payload for SSE "event: verdict" when the AI Judge finishes scoring

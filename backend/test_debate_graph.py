@@ -33,12 +33,14 @@ class FakeLLM:
                     '"affirmative_feedback": "Strong evidence.", '
                     '"negative_feedback": "Good counterpoints.", '
                     '"point_comparisons": ['
+                    '{"criterion": "Argument Clarity", "affirmative_point": "Clear thesis.", '
+                    '"negative_point": "Clear rebuttal.", "verdict_note": "Both sides were clear.", "edge": "Tie", "affirmative_score": 8.4, "negative_score": 8.4},'
                     '{"criterion": "Use of Evidence", "affirmative_point": "Cited open-source adoption.", '
-                    '"negative_point": "Raised misuse risks.", "verdict_note": "Verified adoption data.", "edge": "Affirmative"},'
-                    '{"criterion": "Security & Risk", "affirmative_point": "Community audits.", '
-                    '"negative_point": "Lack of enforcement.", "verdict_note": "Valid concern on enforcement.", "edge": "Negative"},'
-                    '{"criterion": "Clarity", "affirmative_point": "Clear thesis.", '
-                    '"negative_point": "Clear rebuttal.", "verdict_note": "Both sides were clear.", "edge": "Tie"}'
+                    '"negative_point": "Raised misuse risks.", "verdict_note": "Verified adoption data.", "edge": "Affirmative", "affirmative_score": 8.8, "negative_score": 7.5},'
+                    '{"criterion": "Rebuttal Strength", "affirmative_point": "Community audits.", '
+                    '"negative_point": "Lack of enforcement.", "verdict_note": "Valid concern on enforcement.", "edge": "Negative", "affirmative_score": 7.6, "negative_score": 8.2},'
+                    '{"criterion": "Factual Accuracy", "affirmative_point": "Accurate stats.", '
+                    '"negative_point": "General risk claims.", "verdict_note": "Facts matched sources.", "edge": "Affirmative", "affirmative_score": 9.0, "negative_score": 7.4}'
                     ']}'
                 )
             )
@@ -92,7 +94,7 @@ def test_round_transitions_and_message_ordering(rounds: int):
     assert final_state["next_speaker"] == "end"
     assert final_state["verdict"] is not None
     assert final_state["verdict"]["winner"] == "Affirmative"
-    assert len(final_state["verdict"]["point_comparisons"]) == 3
+    assert len(final_state["verdict"]["point_comparisons"]) == 4
     assert len(final_state["verdict"]["verification_sources"]) == 2
     assert final_state["verdict"]["verification_sources"][0]["url"].startswith("https://example.com/judge/")
 
@@ -130,25 +132,40 @@ def test_judge_query_and_point_comparisons_fallback():
     """Verify judge search query and robust point_comparisons parsing/fallback."""
     assert "facts evidence analysis" in web_search._build_query("Universal basic income", "judge")
 
-    # Missing point_comparisons falls back cleanly to 3 structured items
+    # Missing point_comparisons falls back cleanly to 4 structured items using overall scores / 10.0
     fallback_verdict = dg.parse_judge_verdict(
         '{"winner": "Negative", "affirmative_score": 70, "negative_score": 82, "reasoning": "Stronger."} '
     )
     assert fallback_verdict["winner"] == "Negative"
-    assert len(fallback_verdict["point_comparisons"]) == 3
+    assert len(fallback_verdict["point_comparisons"]) == 4
+    assert [c["criterion"] for c in fallback_verdict["point_comparisons"]] == [
+        "Argument Clarity",
+        "Use of Evidence",
+        "Rebuttal Strength",
+        "Factual Accuracy",
+    ]
     assert all(item["edge"] == "Negative" for item in fallback_verdict["point_comparisons"])
+    assert all(item["affirmative_score"] == 7.0 for item in fallback_verdict["point_comparisons"])
+    assert all(item["negative_score"] == 8.2 for item in fallback_verdict["point_comparisons"])
 
-    # Edge aliases ("pro", "con", "draw") normalize cleanly
+    # Edge aliases ("pro", "con", "draw") and score clamping/rounding normalize cleanly
     aliased_verdict = dg.parse_judge_verdict(
         '{"winner": "Draw", "affirmative_score": 75, "negative_score": 75, '
         '"point_comparisons": ['
-        '{"criterion": "Logic", "affirmative_point": "A", "negative_point": "B", "verdict_note": "N", "edge": "pro"},'
-        '{"criterion": "Risk", "affirmative_point": "C", "negative_point": "D", "verdict_note": "M", "edge": "con"},'
-        '{"criterion": "Tone", "affirmative_point": "E", "negative_point": "F", "verdict_note": "K", "edge": "draw"}'
+        '{"criterion": "Argument Clarity", "affirmative_point": "A", "negative_point": "B", "verdict_note": "N", "edge": "pro", "affirmative_score": 12.5, "negative_score": 6.24},'
+        '{"criterion": "Use of Evidence", "affirmative_point": "C", "negative_point": "D", "verdict_note": "M", "edge": "con", "affirmative_score": -1, "negative_score": 8.76},'
+        '{"criterion": "Rebuttal Strength", "affirmative_point": "E", "negative_point": "F", "verdict_note": "K", "edge": "draw"}'
         ']}'
     )
     edges = [c["edge"] for c in aliased_verdict["point_comparisons"]]
     assert edges == ["Affirmative", "Negative", "Tie"]
+    assert aliased_verdict["point_comparisons"][0]["affirmative_score"] == 10.0
+    assert aliased_verdict["point_comparisons"][0]["negative_score"] == 6.2
+    assert aliased_verdict["point_comparisons"][1]["affirmative_score"] == 0.0
+    assert aliased_verdict["point_comparisons"][1]["negative_score"] == 8.8
+    # Missing per-criterion scores fall back to overall verdict score / 10.0
+    assert aliased_verdict["point_comparisons"][2]["affirmative_score"] == 7.5
+    assert aliased_verdict["point_comparisons"][2]["negative_score"] == 7.5
 
 
 def test_web_search_error_returns_empty_list():

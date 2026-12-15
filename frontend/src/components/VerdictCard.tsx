@@ -39,21 +39,23 @@ export function VerdictCard({
 
   const bannerStyle =
     verdict?.winner === 'Affirmative'
-      ? 'border-emerald-200 bg-emerald-50/70 text-emerald-900'
+      ? 'border-[#c5d1c8] bg-[#eef2ef] text-emerald-950'
       : verdict?.winner === 'Negative'
-        ? 'border-rose-200 bg-rose-50/70 text-rose-900'
-        : 'border-slate-200 bg-slate-50 text-slate-900';
+        ? 'border-[#dcc5c2] bg-[#f5ebe9] text-rose-950'
+        : 'border-[#d6d3cd] bg-[#f8f7f4] text-gray-900';
 
   return (
-    <section className="flex min-w-0 flex-col rounded-xl border border-gray-200 bg-white">
-      <div className="flex items-center justify-between border-b border-gray-200 px-5 py-3.5">
-        <h2 className="text-sm font-semibold text-gray-900">Final Verdict</h2>
+    <section className="flex min-w-0 flex-col rounded-sm border border-[#d6d3cd] bg-white">
+      <div className="flex items-center justify-between border-b border-[#e5e2dc] px-5 py-3.5">
+        <h2 className="font-serif text-sm font-bold text-gray-900">
+          Final Verdict
+        </h2>
         {verdict && speechSupported && (
           <button
             type="button"
             onClick={() => onReplayVerdict(verdict)}
             disabled={isMuted}
-            className="inline-flex items-center gap-1 rounded border border-gray-200 bg-white px-2 py-0.5 text-xs font-medium text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50"
+            className="inline-flex items-center gap-1 rounded-sm border border-[#d6d3cd] bg-white px-2 py-0.5 text-xs font-medium text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50"
             title={isMuted ? 'Unmute to replay verdict' : 'Replay verdict'}
           >
             <Volume2 className="h-3 w-3" />
@@ -65,36 +67,36 @@ export function VerdictCard({
       <div className="flex-1 p-5">
         {verdict ? (
           <div className="space-y-4">
-            {/* Laurel Wreath Winner Banner */}
+            {/* Winner Banner */}
             <div
-              className={`flex items-center justify-center gap-2 rounded-lg border px-4 py-3 text-center ${bannerStyle}`}
+              className={`flex items-center justify-center gap-2 rounded-sm border px-4 py-3 text-center ${bannerStyle}`}
             >
               <Award className="h-5 w-5 shrink-0" />
-              <span className="font-serif text-base font-semibold">
+              <span className="font-serif text-base font-bold">
                 {winnerLabel}
               </span>
             </div>
 
             {/* Side-by-Side Pro Score & Con Score (X.X / 10) */}
             <div className="grid grid-cols-2 gap-3">
-              <div className="rounded-lg border border-emerald-200 bg-emerald-50/40 p-3 text-center">
-                <div className="text-xs font-medium text-emerald-700">
+              <div className="rounded-sm border border-[#c5d1c8] bg-[#faf9f7] p-3 text-center">
+                <div className="text-xs font-semibold uppercase tracking-wide text-emerald-800">
                   Pro Score
                 </div>
-                <div className="mt-1 text-xl font-semibold text-gray-900">
+                <div className="mt-1 font-serif text-xl font-bold text-gray-900">
                   {formatTenScale(verdict.affirmative_score)}{' '}
-                  <span className="text-xs font-normal text-gray-500">
+                  <span className="font-sans text-xs font-normal text-gray-500">
                     / 10
                   </span>
                 </div>
               </div>
-              <div className="rounded-lg border border-rose-200 bg-rose-50/40 p-3 text-center">
-                <div className="text-xs font-medium text-rose-700">
+              <div className="rounded-sm border border-[#dcc5c2] bg-[#faf9f7] p-3 text-center">
+                <div className="text-xs font-semibold uppercase tracking-wide text-rose-800">
                   Con Score
                 </div>
-                <div className="mt-1 text-xl font-semibold text-gray-900">
+                <div className="mt-1 font-serif text-xl font-bold text-gray-900">
                   {formatTenScale(verdict.negative_score)}{' '}
-                  <span className="text-xs font-normal text-gray-500">
+                  <span className="font-sans text-xs font-normal text-gray-500">
                     / 10
                   </span>
                 </div>
@@ -102,7 +104,7 @@ export function VerdictCard({
             </div>
 
             {/* Summary Card: Reasoning & Side-Specific Feedback */}
-            <div className="space-y-3 rounded-lg border border-gray-200 bg-gray-50/50 p-4">
+            <div className="space-y-3 rounded-sm border border-[#e5e2dc] bg-[#faf9f7] p-4">
               <div>
                 <h3 className="text-xs font-semibold uppercase tracking-wide text-gray-500">
                   Summary

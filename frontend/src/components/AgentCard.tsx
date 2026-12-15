@@ -1,5 +1,10 @@
 import { useState } from 'react';
-import { ChevronDown, ExternalLink, Play, Volume2 } from 'lucide-react';
+import {
+  ChevronDown,
+  ExternalLink,
+  Play,
+  Volume2,
+} from 'lucide-react';
 import type { AgentDisplayStatus, DebateMessage } from '../types/debate';
 import { AgentAvatar } from './AgentAvatar';
 
@@ -26,9 +31,35 @@ const STATUS_LABEL: Record<AgentDisplayStatus, string> = {
 };
 
 /**
- * Displays an individual debater card (Affirmative or Negative) with circular avatar,
- * status pill (with animated bars when speaking), latest argument/response box,
- * Replay/Listen buttons, expandable Sources dropdown, and X / N round counter.
+ * Splits an argument into a bold serif lead quote (first paragraph or first 1–2 sentences)
+ * and the remaining body text for editorial newspaper-style readability.
+ */
+function splitLeadQuote(text: string): { lead: string; rest: string } {
+  const trimmed = text.trim();
+  const paraBreak = trimmed.indexOf('\n\n');
+  if (paraBreak > 0 && paraBreak <= 260) {
+    return {
+      lead: trimmed.slice(0, paraBreak).trim(),
+      rest: trimmed.slice(paraBreak + 2).trim(),
+    };
+  }
+
+  // Otherwise split after the first 1–2 sentences (up to ~240 chars)
+  const sentenceMatch = trimmed.match(/^(.{40,240}?[.!?])(\s+|$)([\s\S]*)$/);
+  if (sentenceMatch) {
+    return {
+      lead: sentenceMatch[1].trim(),
+      rest: sentenceMatch[3].trim(),
+    };
+  }
+
+  return { lead: trimmed, rest: '' };
+}
+
+/**
+ * Displays an individual debater card (Affirmative or Negative) in an editorial
+ * white-on-parchment layout with square-rounded avatar, serif lead quote,
+ * cited sources box, Replay/Listen buttons, and X / N round counter.
  */
 export function AgentCard({
   side,
@@ -45,73 +76,75 @@ export function AgentCard({
   // Nullish coalescing (`??`): safely falls back to `null` when `messages` is empty
   const latestMessage = messages[messages.length - 1] ?? null;
   const sources = latestMessage?.sources ?? [];
-  const [sourcesOpen, setSourcesOpen] = useState(false);
+  const [sourcesOpen, setSourcesOpen] = useState(true);
 
-  // Subtle emerald accent for Affirmative (Pro) and rose accent for Negative (Con)
-  const accentBadge = isAffirmative
-    ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
-    : 'border-rose-200 bg-rose-50 text-rose-700';
+  const badgeStyle = isAffirmative
+    ? 'border-[#5a7d65] bg-[#4e6e58] text-white'
+    : 'border-[#9c4c47] bg-[#8f423d] text-white';
 
-  // Style the status pill based on whether the agent is speaking, thinking, or idle
   const statusStyle =
     status === 'speaking'
       ? isAffirmative
-        ? 'border-emerald-300 bg-emerald-50 text-emerald-800'
-        : 'border-rose-300 bg-rose-50 text-rose-800'
+        ? 'border-emerald-300 bg-emerald-50 text-emerald-900'
+        : 'border-rose-300 bg-rose-50 text-rose-900'
       : status === 'thinking'
-        ? 'border-amber-200 bg-amber-50 text-amber-800'
-        : 'border-gray-200 bg-gray-50 text-gray-600';
+        ? 'border-amber-300 bg-amber-50 text-amber-900'
+        : 'border-[#d6d3cd] bg-[#f8f7f4] text-gray-700';
 
-  // Highlight the card border when this agent is actively speaking
   const activeBorder =
     status === 'speaking'
       ? isAffirmative
-        ? 'border-emerald-300'
-        : 'border-rose-300'
-      : 'border-gray-200';
+        ? 'border-emerald-400'
+        : 'border-rose-400'
+      : 'border-[#d6d3cd]';
 
   const currentRoundDisplay = latestMessage?.round ?? 0;
+  const displayTitle = isAffirmative ? 'Affirmative (Pro)' : 'Negative (Con)';
+  const { lead, rest } = latestMessage
+    ? splitLeadQuote(latestMessage.content)
+    : { lead: '', rest: '' };
 
   return (
     <section
-      className={`flex min-w-0 flex-col rounded-xl border bg-white p-5 transition-colors ${activeBorder}`}
+      className={`flex min-w-0 flex-col rounded-sm border bg-white p-5 transition-colors ${activeBorder}`}
     >
-      {/* Card Header: Avatar, Name, Pro/Con Badge, Role, and Live Status Pill */}
-      <div className="flex items-start justify-between gap-3 border-b border-gray-100 pb-4">
-        <div className="flex items-center gap-3">
+      {/* Card Header: Square-Rounded Avatar, Serif Title, Pro/Con Badge, Role, and Rectangular Status Pill */}
+      <div className="flex items-start justify-between gap-3 border-b border-[#e5e2dc] pb-4">
+        <div className="flex items-center gap-3 min-w-0">
           <AgentAvatar agent={side} alt={name} />
-          <div>
-            <div className="flex items-center gap-2">
-              <h2 className="text-base font-semibold text-gray-900">{name}</h2>
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="font-serif text-base font-bold text-gray-900">
+                {displayTitle}
+              </h2>
               <span
-                className={`rounded-full border px-2 py-0.5 text-[11px] font-medium ${accentBadge}`}
+                className={`rounded-sm border px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${badgeStyle}`}
               >
                 {isAffirmative ? 'Pro' : 'Con'}
               </span>
             </div>
-            <p className="mt-0.5 text-xs text-gray-500">{role}</p>
+            <p className="mt-0.5 text-xs text-gray-600">{role}</p>
           </div>
         </div>
 
         <span
-          className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium ${statusStyle}`}
+          className={`inline-flex shrink-0 items-center gap-1.5 rounded-sm border px-2.5 py-0.5 text-xs font-medium ${statusStyle}`}
         >
-          {/* Animated equalizer bars shown while the agent is speaking */}
           {status === 'speaking' && (
             <span className="inline-flex items-end gap-0.5" aria-hidden="true">
               <span
                 className={`h-2.5 w-0.5 animate-pulse rounded-full ${
-                  isAffirmative ? 'bg-emerald-600' : 'bg-rose-600'
+                  isAffirmative ? 'bg-emerald-700' : 'bg-rose-700'
                 }`}
               />
               <span
                 className={`h-3 w-0.5 animate-pulse rounded-full ${
-                  isAffirmative ? 'bg-emerald-600' : 'bg-rose-600'
+                  isAffirmative ? 'bg-emerald-700' : 'bg-rose-700'
                 }`}
               />
               <span
                 className={`h-2 w-0.5 animate-pulse rounded-full ${
-                  isAffirmative ? 'bg-emerald-600' : 'bg-rose-600'
+                  isAffirmative ? 'bg-emerald-700' : 'bg-rose-700'
                 }`}
               />
             </span>
@@ -120,14 +153,14 @@ export function AgentCard({
         </span>
       </div>
 
-      {/* Latest Argument / Response Box */}
-      <div className="mt-4 min-w-0 flex-1 rounded-lg border border-gray-100 bg-gray-50/60 p-3.5">
+      {/* Latest Argument / Response Body */}
+      <div className="mt-4 min-w-0 flex-1">
         {status === 'thinking' ? (
           <div className="space-y-2">
-            <div className="text-xs font-medium text-amber-700">
+            <div className="text-[11px] font-semibold tracking-wider uppercase text-amber-800">
               {isAffirmative
-                ? `Round ${currentRoundDisplay + 1} – Argument`
-                : `Round ${currentRoundDisplay + 1} – Response`}
+                ? `ROUND ${currentRoundDisplay + 1} — ARGUMENT`
+                : `ROUND ${currentRoundDisplay + 1} — RESPONSE`}
             </div>
             <p className="text-sm italic text-gray-500">
               {isAffirmative
@@ -136,17 +169,42 @@ export function AgentCard({
             </p>
           </div>
         ) : latestMessage ? (
-          <div className="space-y-2">
-            <div className="text-xs font-medium text-gray-500">
-              Round {latestMessage.round} –{' '}
-              {isAffirmative ? 'Argument' : 'Response'}
+          <div className="space-y-3">
+            {/* Round Subheader + Top-Right Replay Button */}
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-semibold tracking-wider uppercase text-gray-600">
+                ROUND {latestMessage.round} —{' '}
+                {isAffirmative ? 'ARGUMENT' : 'RESPONSE'}
+              </span>
+
+              {speechSupported && (
+                <button
+                  type="button"
+                  onClick={() => onReplay(latestMessage)}
+                  disabled={isMuted}
+                  className="inline-flex items-center gap-1 rounded-sm border border-[#d6d3cd] bg-white px-2 py-0.5 text-xs font-medium text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50"
+                  title={isMuted ? 'Unmute to replay speech' : 'Replay argument'}
+                >
+                  <Volume2 className="h-3 w-3" />
+                  <span>Replay</span>
+                </button>
+              )}
             </div>
-            <p className="whitespace-pre-wrap [overflow-wrap:anywhere] text-sm leading-relaxed text-gray-800">
-              {latestMessage.content}
+
+            {/* Bold Serif Lead Quote */}
+            <p className="font-serif text-[15px] font-bold leading-snug [overflow-wrap:anywhere] text-gray-900">
+              {lead}
             </p>
+
+            {/* Remaining Argument Paragraphs */}
+            {rest && (
+              <p className="whitespace-pre-wrap [overflow-wrap:anywhere] text-sm leading-relaxed text-gray-800">
+                {rest}
+              </p>
+            )}
           </div>
         ) : (
-          <p className="py-6 text-center text-sm text-gray-400">
+          <p className="py-8 text-center text-sm text-gray-400">
             {isAffirmative
               ? 'Waiting for opening argument...'
               : 'Waiting for response...'}
@@ -154,37 +212,34 @@ export function AgentCard({
         )}
       </div>
 
-      {/* Expandable Sources List (shown when user clicks Sources (N) dropdown) */}
+      {/* Bordered Cited Sources Box */}
       {sourcesOpen && sources.length > 0 && (
-        <div className="mt-3 rounded-lg border border-gray-200 bg-white p-3">
-          <div className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-gray-500">
-            Cited Sources ({sources.length})
+        <div className="mt-4 rounded-sm border border-[#d6d3cd] bg-[#faf9f7] p-3">
+          <div className="mb-2 text-[11px] font-semibold tracking-wider uppercase text-gray-700">
+            CITED SOURCES ({sources.length})
           </div>
-          <ul className="space-y-2">
+          <ul className="space-y-1.5">
             {sources.map((src, idx) => (
               <li key={`${src.url}-${idx}`} className="text-xs">
                 <a
                   href={src.url}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 font-medium text-blue-700 hover:underline"
+                  className="inline-flex items-center gap-1 font-medium text-gray-800 hover:text-blue-700 hover:underline"
                 >
-                  <span className="line-clamp-1">{src.title || src.url}</span>
-                  <ExternalLink className="h-3 w-3 shrink-0" />
+                  <span className="line-clamp-1 [overflow-wrap:anywhere]">
+                    [{idx + 1}] {src.title || src.url}
+                  </span>
+                  <ExternalLink className="h-3 w-3 shrink-0 text-gray-500" />
                 </a>
-                {src.snippet && (
-                  <p className="mt-0.5 line-clamp-2 text-[11px] text-gray-500">
-                    {src.snippet}
-                  </p>
-                )}
               </li>
             ))}
           </ul>
         </div>
       )}
 
-      {/* Bottom Action Row: Replay, Listen, Sources (N) dropdown, and X / N Round Counter */}
-      <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-gray-100 pt-3">
+      {/* Bottom Action Row: Replay, Listen, Sources (N) toggle, and X / N Round Counter */}
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[#e5e2dc] pt-3">
         <div className="flex flex-wrap items-center gap-1.5">
           {speechSupported && latestMessage && (
             <>
@@ -192,7 +247,7 @@ export function AgentCard({
                 type="button"
                 onClick={() => onReplay(latestMessage)}
                 disabled={isMuted}
-                className="inline-flex items-center gap-1 rounded-md border border-gray-200 bg-white px-2.5 py-1 text-xs font-medium text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50"
+                className="inline-flex items-center gap-1 rounded-sm border border-[#d6d3cd] bg-white px-2.5 py-1 text-xs font-medium text-gray-800 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50"
                 title={isMuted ? 'Unmute to replay speech' : 'Replay argument'}
               >
                 <Play className="h-3 w-3 fill-current" />
@@ -203,7 +258,7 @@ export function AgentCard({
                 type="button"
                 onClick={() => onReplay(latestMessage)}
                 disabled={isMuted}
-                className="inline-flex items-center gap-1 rounded-md border border-gray-200 bg-white px-2.5 py-1 text-xs font-medium text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50"
+                className="inline-flex items-center gap-1 rounded-sm border border-[#d6d3cd] bg-white px-2.5 py-1 text-xs font-medium text-gray-800 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50"
                 title={isMuted ? 'Unmute to listen' : 'Listen to argument'}
               >
                 <Volume2 className="h-3 w-3" />
@@ -216,7 +271,7 @@ export function AgentCard({
             <button
               type="button"
               onClick={() => setSourcesOpen((prev) => !prev)}
-              className="inline-flex items-center gap-1 rounded-md border border-gray-200 bg-white px-2.5 py-1 text-xs font-medium text-gray-700 hover:bg-gray-50"
+              className="inline-flex items-center gap-1 rounded-sm border border-[#d6d3cd] bg-white px-2.5 py-1 text-xs font-medium text-gray-800 hover:bg-gray-50"
               aria-expanded={sourcesOpen}
             >
               <span>Sources ({sources.length})</span>
@@ -229,7 +284,7 @@ export function AgentCard({
           )}
         </div>
 
-        <span className="text-xs font-medium text-gray-400">
+        <span className="text-xs font-medium text-gray-500">
           {currentRoundDisplay} / {totalRounds}
         </span>
       </div>

@@ -101,7 +101,7 @@ export function App() {
   };
 
   return (
-    <div className="min-h-screen bg-white text-gray-900">
+    <div className="min-h-screen bg-[#f8f7f4] text-gray-900">
       {/* Top Header, Hero, and Topic/Controls Bar */}
       <DebateControls
         topic={topic}
@@ -129,7 +129,7 @@ export function App() {
         {debate.error && (
           <div
             role="alert"
-            className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800"
+            className="rounded-sm border border-rose-300 bg-rose-50 px-4 py-3 text-sm text-rose-900"
           >
             {debate.error}
           </div>

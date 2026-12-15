@@ -70,11 +70,13 @@ class DebateMessage(TypedDict):
 class PointComparison(TypedDict):
     """A single criterion comparing Affirmative (Pro) vs Negative (Con) claims."""
 
-    criterion: str          # Short label (e.g. "Evidence & Facts", "Rebuttal Strength")
+    criterion: str          # Short label (e.g. "Argument Clarity", "Use of Evidence")
     affirmative_point: str  # Concise summary of Affirmative's stance on this criterion
     negative_point: str     # Concise summary of Negative's stance on this criterion
     verdict_note: str       # Judge's objective fact-check note on who had stronger support
     edge: Literal["Affirmative", "Negative", "Tie"]  # Which side won this point
+    affirmative_score: float  # Per-criterion Pro rating from 0.0 to 10.0 (1 decimal place)
+    negative_score: float     # Per-criterion Con rating from 0.0 to 10.0 (1 decimal place)
 
 
 class DebateVerdict(TypedDict):
@@ -128,15 +130,17 @@ You MUST respond with ONLY a valid JSON object (no extra text before or after) m
   "negative_feedback": "<1-2 sentences of constructive feedback for Negative>",
   "point_comparisons": [
     {
-      "criterion": "<short criterion name, e.g. Argument Clarity, Use of Evidence, Rebuttal Strength>",
+      "criterion": "<one of: Argument Clarity | Use of Evidence | Rebuttal Strength | Factual Accuracy>",
       "affirmative_point": "<1 sentence summarizing Affirmative's claim on this point>",
       "negative_point": "<1 sentence summarizing Negative's claim on this point>",
       "verdict_note": "<1 sentence fact-checking both claims and explaining the edge>",
-      "edge": "Affirmative" | "Negative" | "Tie"
+      "edge": "Affirmative" | "Negative" | "Tie",
+      "affirmative_score": <number 0.0-10.0>,
+      "negative_score": <number 0.0-10.0>
     }
   ]
 }
-Include 3 to 4 items in "point_comparisons"."""
+Include all 4 criteria in "point_comparisons": "Argument Clarity", "Use of Evidence", "Rebuttal Strength", and "Factual Accuracy"."""
 
 
 def _now_iso() -> str:
@@ -196,11 +200,22 @@ def _normalize_edge(raw_edge: Any) -> Literal["Affirmative", "Negative", "Tie"]:
     return "Tie"
 
 
+def _clamp_rating(value: Any, default: float) -> float:
+    """Convert a per-criterion rating to a float clamped between 0.0 and 10.0 (1 decimal place)."""
+    try:
+        rating = float(value)
+    except (TypeError, ValueError):
+        return round(max(0.0, min(10.0, default)), 1)
+    return round(max(0.0, min(10.0, rating)), 1)
+
+
 def _parse_point_comparisons(
     raw_items: Any,
     winner: Literal["Affirmative", "Negative", "Draw"],
+    default_aff_rating: float = 5.0,
+    default_neg_rating: float = 5.0,
 ) -> list[PointComparison]:
-    """Validate and normalize the Judge's point-by-point comparisons with a clean fallback."""
+    """Validate and normalize the Judge's point-by-point comparisons with a clean 4-criterion fallback."""
     comparisons: list[PointComparison] = []
     if isinstance(raw_items, list):
         for item in raw_items:
@@ -219,6 +234,14 @@ def _parse_point_comparisons(
                     "negative_point": neg_pt or "Challenged the motion on this point.",
                     "verdict_note": note or "Evaluated against the debate transcript.",
                     "edge": _normalize_edge(item.get("edge")),
+                    "affirmative_score": _clamp_rating(
+                        item.get("affirmative_score"),
+                        default_aff_rating,
+                    ),
+                    "negative_score": _clamp_rating(
+                        item.get("negative_score"),
+                        default_neg_rating,
+                    ),
                 }
             )
             if len(comparisons) >= 4:
@@ -227,10 +250,12 @@ def _parse_point_comparisons(
     if comparisons:
         return comparisons
 
-    # Clean fallback list if the model omitted or malformed `point_comparisons`.
+    # Clean 4-criterion fallback list if the model omitted or malformed `point_comparisons`.
     default_edge: Literal["Affirmative", "Negative", "Tie"] = (
         "Tie" if winner == "Draw" else winner
     )
+    aff_r = round(max(0.0, min(10.0, default_aff_rating)), 1)
+    neg_r = round(max(0.0, min(10.0, default_neg_rating)), 1)
     return [
         {
             "criterion": "Argument Clarity",
@@ -238,6 +263,8 @@ def _parse_point_comparisons(
             "negative_point": "Presented structured counterarguments against the motion.",
             "verdict_note": "Both sides articulated clear opening positions.",
             "edge": default_edge,
+            "affirmative_score": aff_r,
+            "negative_score": neg_r,
         },
         {
             "criterion": "Use of Evidence",
@@ -245,6 +272,8 @@ def _parse_point_comparisons(
             "negative_point": "Highlighted risks and counterexamples against the motion.",
             "verdict_note": "Evaluated factual grounding across both sides' claims.",
             "edge": default_edge,
+            "affirmative_score": aff_r,
+            "negative_score": neg_r,
         },
         {
             "criterion": "Rebuttal Strength",
@@ -252,6 +281,17 @@ def _parse_point_comparisons(
             "negative_point": "Challenged core assumptions in the Affirmative case.",
             "verdict_note": "Weighed direct engagement with opposing arguments.",
             "edge": default_edge,
+            "affirmative_score": aff_r,
+            "negative_score": neg_r,
+        },
+        {
+            "criterion": "Factual Accuracy",
+            "affirmative_point": "Aligned core claims with verifiable real-world context.",
+            "negative_point": "Raised plausible counter-risks grounded in observed issues.",
+            "verdict_note": "Checked factual consistency against available verification sources.",
+            "edge": default_edge,
+            "affirmative_score": aff_r,
+            "negative_score": neg_r,
         },
     ]
 
@@ -304,11 +344,14 @@ def parse_judge_verdict(
         else:
             winner = "Draw"
 
+    aff_score = _clamp_score(data.get("affirmative_score"), 50)
+    neg_score = _clamp_score(data.get("negative_score"), 50)
+
     # Build and return the final DebateVerdict dictionary with safe defaults for any missing fields.
     return DebateVerdict(
         winner=winner,
-        affirmative_score=_clamp_score(data.get("affirmative_score"), 50),
-        negative_score=_clamp_score(data.get("negative_score"), 50),
+        affirmative_score=aff_score,
+        negative_score=neg_score,
         reasoning=str(
             data.get("reasoning")
             or cleaned
@@ -325,6 +368,8 @@ def parse_judge_verdict(
         point_comparisons=_parse_point_comparisons(
             data.get("point_comparisons"),
             winner=winner,
+            default_aff_rating=aff_score / 10.0,
+            default_neg_rating=neg_score / 10.0,
         ),
         verification_sources=list(verification_sources or []),
     )

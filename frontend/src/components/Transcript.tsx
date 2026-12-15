@@ -38,13 +38,13 @@ export function Transcript({
   };
 
   return (
-    <section className="flex min-w-0 flex-col rounded-xl border border-gray-200 bg-white">
+    <section className="flex min-w-0 flex-col rounded-sm border border-[#d6d3cd] bg-white">
       {/* Transcript Header */}
-      <div className="flex items-center justify-between border-b border-gray-200 px-5 py-3.5">
-        <h2 className="text-sm font-semibold text-gray-900">
+      <div className="flex items-center justify-between border-b border-[#e5e2dc] px-5 py-3.5">
+        <h2 className="font-serif text-sm font-bold text-gray-900">
           Debate Transcript
         </h2>
-        <span className="rounded-full border border-gray-200 bg-gray-50 px-2.5 py-0.5 text-xs font-medium text-gray-600">
+        <span className="rounded-sm border border-[#d6d3cd] bg-[#f8f7f4] px-2.5 py-0.5 text-xs font-medium text-gray-700">
           Round {currentRound} of {totalRounds}
         </span>
       </div>
@@ -75,10 +75,10 @@ export function Transcript({
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
                     <span
-                      className={`rounded-full border px-2 py-0.5 text-xs font-medium ${
+                      className={`rounded-sm border px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide ${
                         isAffirmative
-                          ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
-                          : 'border-rose-200 bg-rose-50 text-rose-700'
+                          ? 'border-[#5a7d65] bg-[#4e6e58] text-white'
+                          : 'border-[#9c4c47] bg-[#8f423d] text-white'
                       }`}
                     >
                       {isAffirmative ? 'Pro' : 'Con'}
@@ -110,7 +110,7 @@ export function Transcript({
                         type="button"
                         onClick={() => onReplay(msg)}
                         disabled={isMuted}
-                        className="inline-flex items-center gap-1 rounded border border-gray-200 bg-white px-2 py-0.5 text-xs font-medium text-gray-600 hover:bg-gray-50 hover:text-gray-900 disabled:cursor-not-allowed disabled:opacity-50"
+                        className="inline-flex items-center gap-1 rounded-sm border border-[#d6d3cd] bg-white px-2 py-0.5 text-xs font-medium text-gray-700 hover:bg-gray-50 hover:text-gray-900 disabled:cursor-not-allowed disabled:opacity-50"
                         title={
                           isMuted ? 'Unmute to replay speech' : 'Replay speech'
                         }
@@ -145,7 +145,7 @@ export function Transcript({
                     </button>
 
                     {isSourcesOpen && (
-                      <ul className="mt-2 space-y-1.5 rounded-lg border border-gray-100 bg-gray-50 p-2.5">
+                      <ul className="mt-2 space-y-1.5 rounded-sm border border-[#d6d3cd] bg-[#faf9f7] p-2.5">
                         {sources.map((src, idx) => (
                           <li key={`${src.url}-${idx}`} className="text-xs">
                             <a
@@ -178,7 +178,7 @@ export function Transcript({
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
-                  <span className="rounded-full border border-violet-200 bg-violet-50 px-2 py-0.5 text-xs font-medium text-violet-800">
+                  <span className="rounded-sm border border-[#d8c39e] bg-[#f6ecd9] px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-[#6b4f1d]">
                     Judge
                   </span>
                   <span className="text-xs font-medium text-gray-700">
