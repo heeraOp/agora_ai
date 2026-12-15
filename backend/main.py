@@ -20,7 +20,12 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, field_validator
 
 from debate_graph import DebateState, debate_graph
-from llm_provider import LLMConfig, get_llm_config
+from llm_provider import LLMConfig, get_llm_config, set_active_provider
+from research_pipeline import (
+    EvidenceRegistry,
+    ResearchPlanner,
+    initial_research_status,
+)
 
 # Create the FastAPI application instance with title and metadata for Swagger docs (/docs).
 app = FastAPI(
@@ -87,6 +92,30 @@ class DebateRun:
 
 # In-memory registry of active and recently finished debate sessions keyed by `debate_id`.
 DEBATE_RUNS: dict[str, DebateRun] = {}
+
+
+class ProviderSwitchRequest(BaseModel):
+    """Request body for switching the active LLM provider at runtime."""
+
+    provider: Literal["ollama", "nvidia"]
+
+
+@app.post("/api/provider")
+async def switch_provider(req: ProviderSwitchRequest) -> dict[str, Any]:
+    """Switch between local Ollama and NVIDIA NIM when no debate session is active."""
+    active_run = next((r for r in DEBATE_RUNS.values() if r.status == "running"), None)
+    if active_run is not None:
+        raise HTTPException(
+            status_code=409,
+            detail="Cannot switch provider/model while a debate session is active.",
+        )
+
+    try:
+        set_active_provider(req.provider)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    return await health_check()
 
 
 @app.get("/api/health")
@@ -181,6 +210,9 @@ async def iter_debate_events(
         "next_speaker": "affirmative",
         "verdict": None,
         "llm_config": session_config,
+        "evidence_registry": EvidenceRegistry(),
+        "research_planner": ResearchPlanner(),
+        "research_status": initial_research_status(),
     }
 
     # Affirmative always speaks first in Round 1, so tell the UI it is now "thinking".
@@ -191,15 +223,19 @@ async def iter_debate_events(
         # `astream(..., stream_mode="updates")` yields `{node_name: state_delta}` after each node finishes.
         async for chunk in debate_graph.astream(initial_state, stream_mode="updates"):
             for node_name, update in chunk.items():
-                # 1. Affirmative finished -> send its message and mark Negative as thinking.
+                # 1. Affirmative finished -> emit research_status (if enabled), message, and Negative thinking.
                 if node_name == "affirmative":
+                    if debate_req.web_search and update.get("research_status"):
+                        yield ("research_status", dict(update["research_status"]))
                     msg = update["messages"][-1]
                     yield ("status", {"agent": "affirmative", "status": "idle", "round": msg["round"]})
                     yield ("message", dict(msg))
                     yield ("status", {"agent": "negative", "status": "thinking", "round": msg["round"]})
 
-                # 2. Negative finished -> send its message and mark either Affirmative (next round) or Judge as thinking.
+                # 2. Negative finished -> emit research_status (if enabled), message, and next speaker thinking.
                 elif node_name == "negative":
+                    if debate_req.web_search and update.get("research_status"):
+                        yield ("research_status", dict(update["research_status"]))
                     msg = update["messages"][-1]
                     yield ("status", {"agent": "negative", "status": "idle", "round": msg["round"]})
                     yield ("message", dict(msg))
@@ -223,8 +259,10 @@ async def iter_debate_events(
                             },
                         )
 
-                # 3. Judge finished -> mark Judge idle and send the final structured verdict.
+                # 3. Judge finished -> emit research_status (if enabled), mark Judge idle, and send final verdict.
                 elif node_name == "judge":
+                    if debate_req.web_search and update.get("research_status"):
+                        yield ("research_status", dict(update["research_status"]))
                     yield (
                         "status",
                         {

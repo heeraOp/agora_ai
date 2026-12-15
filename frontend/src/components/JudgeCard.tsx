@@ -41,6 +41,8 @@ export function JudgeCard({
 }: JudgeCardProps) {
   // Local toggle state for the Judge Verification Sources dropdown
   const [sourcesOpen, setSourcesOpen] = useState(false);
+  // Local toggle state for the Claim Verification section (Supported / Contradicted / Unverified)
+  const [claimsOpen, setClaimsOpen] = useState(false);
   // Independent collapse/expand state per criterion card index (all collapsed by default)
   const [expandedCards, setExpandedCards] = useState<Record<number, boolean>>({});
 
@@ -89,6 +91,13 @@ export function JudgeCard({
 
   const comparisons = verdict?.point_comparisons ?? [];
   const verificationSources = verdict?.verification_sources ?? [];
+  const supportedClaims = verdict?.supported_claims ?? [];
+  const contradictedClaims = verdict?.contradicted_claims ?? [];
+  const unverifiedClaims = verdict?.unverified_claims ?? [];
+  const totalClaimsCount =
+    supportedClaims.length +
+    contradictedClaims.length +
+    unverifiedClaims.length;
   const previewRound = Math.max(
     latestAffirmative?.round ?? 0,
     latestNegative?.round ?? 0
@@ -369,6 +378,83 @@ export function JudgeCard({
                 </li>
               ))}
             </ul>
+          )}
+        </div>
+      )}
+
+      {/* Expandable Claim Verification Categories (Supported / Contradicted / Unverified) */}
+      {totalClaimsCount > 0 && (
+        <div className="mt-3 border-t border-[#e5e2dc] pt-3">
+          <button
+            type="button"
+            onClick={() => setClaimsOpen((prev) => !prev)}
+            className="inline-flex items-center gap-1.5 rounded-sm border border-[#d6d3cd] bg-white px-2.5 py-1 text-xs font-medium text-gray-800 hover:bg-gray-50"
+            aria-expanded={claimsOpen}
+          >
+            <span>Claim Verification ({totalClaimsCount})</span>
+            <ChevronDown
+              className={`h-3 w-3 transition-transform ${
+                claimsOpen ? 'rotate-180' : ''
+              }`}
+            />
+          </button>
+
+          {claimsOpen && (
+            <div className="mt-2.5 space-y-2.5 rounded-sm border border-[#d6d3cd] bg-[#faf9f7] p-3">
+              {supportedClaims.length > 0 && (
+                <div>
+                  <div className="text-[10px] font-semibold tracking-wider uppercase text-emerald-800">
+                    Supported ({supportedClaims.length})
+                  </div>
+                  <ul className="mt-1 space-y-1">
+                    {supportedClaims.map((claim, idx) => (
+                      <li
+                        key={`supported-${idx}`}
+                        className="[overflow-wrap:anywhere] text-xs leading-snug text-gray-800"
+                      >
+                        • {claim}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              {contradictedClaims.length > 0 && (
+                <div>
+                  <div className="text-[10px] font-semibold tracking-wider uppercase text-rose-800">
+                    Contradicted ({contradictedClaims.length})
+                  </div>
+                  <ul className="mt-1 space-y-1">
+                    {contradictedClaims.map((claim, idx) => (
+                      <li
+                        key={`contradicted-${idx}`}
+                        className="[overflow-wrap:anywhere] text-xs leading-snug text-gray-800"
+                      >
+                        • {claim}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              {unverifiedClaims.length > 0 && (
+                <div>
+                  <div className="text-[10px] font-semibold tracking-wider uppercase text-amber-800">
+                    Unverified ({unverifiedClaims.length})
+                  </div>
+                  <ul className="mt-1 space-y-1">
+                    {unverifiedClaims.map((claim, idx) => (
+                      <li
+                        key={`unverified-${idx}`}
+                        className="[overflow-wrap:anywhere] text-xs leading-snug text-gray-700"
+                      >
+                        • {claim}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </div>
           )}
         </div>
       )}

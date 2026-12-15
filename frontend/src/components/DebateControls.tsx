@@ -11,7 +11,7 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
-import type { HealthStatus } from '../types/debate';
+import type { HealthStatus, ResearchStatus } from '../types/debate';
 
 // Props passed from App.tsx into the top header and debate controls bar
 interface DebateControlsProps {
@@ -22,6 +22,8 @@ interface DebateControlsProps {
   isDebating: boolean;
   health: HealthStatus | null;
   healthLoading: boolean;
+  providerSwitching: boolean;
+  researchStatus: ResearchStatus | null;
   speechSupported: boolean;
   speechEnabled: boolean;
   isMuted: boolean;
@@ -31,6 +33,7 @@ interface DebateControlsProps {
   onStart: () => void;
   onStop: () => void;
   onRefreshHealth: () => void;
+  onSwitchProvider: (provider: 'ollama' | 'nvidia') => void;
   onSpeechEnabledChange: (enabled: boolean) => void;
   onToggleMute: () => void;
 }
@@ -46,6 +49,8 @@ export function DebateControls({
   isDebating,
   health,
   healthLoading,
+  providerSwitching,
+  researchStatus,
   speechSupported,
   speechEnabled,
   isMuted,
@@ -55,6 +60,7 @@ export function DebateControls({
   onStart,
   onStop,
   onRefreshHealth,
+  onSwitchProvider,
   onSpeechEnabledChange,
   onToggleMute,
 }: DebateControlsProps) {
@@ -161,6 +167,48 @@ export function DebateControls({
                   className={`h-3 w-3 ${healthLoading ? 'animate-spin' : ''}`}
                 />
               </button>
+
+              {/* Compact Provider Switcher (Ollama <-> NVIDIA) */}
+              <div
+                className="ml-1 inline-flex items-center rounded-sm border border-[#d6d3cd] bg-[#f8f7f4] p-0.5"
+                role="group"
+                aria-label="Switch LLM provider"
+              >
+                <button
+                  type="button"
+                  disabled={isModelLocked || providerSwitching || !isNvidia}
+                  onClick={() => onSwitchProvider('ollama')}
+                  className={`rounded-xs px-1.5 py-0.5 text-[10px] font-semibold transition-colors disabled:cursor-not-allowed ${
+                    !isNvidia
+                      ? 'bg-[#111827] text-white'
+                      : 'text-gray-700 hover:bg-white disabled:opacity-50'
+                  }`}
+                  title={
+                    isModelLocked
+                      ? 'Model locked during active session'
+                      : 'Switch provider to Ollama'
+                  }
+                >
+                  Ollama
+                </button>
+                <button
+                  type="button"
+                  disabled={isModelLocked || providerSwitching || isNvidia}
+                  onClick={() => onSwitchProvider('nvidia')}
+                  className={`rounded-xs px-1.5 py-0.5 text-[10px] font-semibold transition-colors disabled:cursor-not-allowed ${
+                    isNvidia
+                      ? 'bg-[#111827] text-white'
+                      : 'text-gray-700 hover:bg-white disabled:opacity-50'
+                  }`}
+                  title={
+                    isModelLocked
+                      ? 'Model locked during active session'
+                      : 'Switch provider to NVIDIA'
+                  }
+                >
+                  NVIDIA
+                </button>
+              </div>
             </div>
 
             {/* Speech Controls */}
@@ -349,6 +397,40 @@ export function DebateControls({
             </button>
           </div>
         </form>
+
+        {/* Compact Research Pipeline Telemetry Strip */}
+        {researchStatus && (
+          <div className="mt-2.5 flex flex-wrap items-center justify-center gap-2 text-[11px] text-gray-700">
+            <span className="inline-flex items-center gap-1.5 rounded-sm border border-[#d6d3cd] bg-white px-2.5 py-0.5 font-medium">
+              <Globe className="h-3 w-3 text-gray-500" />
+              <span>
+                Provider:{' '}
+                {researchStatus.active_provider === 'tavily'
+                  ? 'Tavily'
+                  : researchStatus.active_provider === 'duckduckgo'
+                    ? 'DuckDuckGo'
+                    : 'None'}
+              </span>
+            </span>
+            <span className="rounded-sm border border-[#d6d3cd] bg-white px-2.5 py-0.5 font-medium">
+              Results: {researchStatus.total_results}
+            </span>
+            <span className="rounded-sm border border-[#d6d3cd] bg-white px-2.5 py-0.5 font-medium">
+              Extracted: {researchStatus.extracted_pages}
+            </span>
+            <span className="rounded-sm border border-[#d6d3cd] bg-white px-2.5 py-0.5 font-medium">
+              Failed: {researchStatus.failed_extractions}
+            </span>
+            {researchStatus.fallback_activated && (
+              <span
+                className="rounded-sm border border-amber-300 bg-amber-50 px-2.5 py-0.5 font-semibold text-amber-900"
+                title={researchStatus.fallback_reason || 'Fallback activated'}
+              >
+                Fallback: DuckDuckGo
+              </span>
+            )}
+          </div>
+        )}
       </div>
     </div>
   );

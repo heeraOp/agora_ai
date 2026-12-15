@@ -28,6 +28,9 @@ DEFAULT_OLLAMA_BASE_URL = "http://localhost:11434"
 DEFAULT_OLLAMA_MODEL = "qwen3:4b-instruct-2507-q4_K_M"
 DEFAULT_NVIDIA_MODEL = "nvidia/nemotron-3-ultra-550b-a55b"
 
+# Runtime override set via `POST /api/provider` (None falls back to `LLM_PROVIDER` env var).
+_ACTIVE_PROVIDER_OVERRIDE: str | None = None
+
 
 # `@dataclass(frozen=True)` auto-generates `__init__` and `__repr__`, and `frozen=True` makes fields read-only after creation.
 @dataclass(frozen=True)
@@ -44,13 +47,49 @@ class LLMConfig:
 def get_llm_config() -> LLMConfig:
     """Read LLM configuration from environment variables with sensible defaults."""
     # Look up each environment variable, strip extra spaces, and fall back to defaults.
+    raw_provider = _ACTIVE_PROVIDER_OVERRIDE or os.getenv("LLM_PROVIDER", "ollama")
     return LLMConfig(
-        provider=os.getenv("LLM_PROVIDER", "ollama").strip().lower(),
+        provider=raw_provider.strip().lower(),
         ollama_base_url=os.getenv("OLLAMA_BASE_URL", DEFAULT_OLLAMA_BASE_URL).strip(),
         ollama_model=os.getenv("OLLAMA_MODEL", DEFAULT_OLLAMA_MODEL).strip(),
         nvidia_api_key=os.getenv("NVIDIA_API_KEY", "").strip() or None,
         nvidia_model=os.getenv("NVIDIA_MODEL", DEFAULT_NVIDIA_MODEL).strip(),
     )
+
+
+def _is_placeholder_nvidia_key(key: str | None) -> bool:
+    """Return True if the NVIDIA API key is missing or an unedited placeholder template."""
+    if not key:
+        return True
+    cleaned = key.strip()
+    if not cleaned:
+        return True
+    upper = cleaned.upper()
+    return (
+        upper.startswith("YOUR_")
+        or upper.startswith("REPLACE_")
+        or upper in ("NVAPI-YOUR-KEY-HERE", "CHANGEME", "PLACEHOLDER")
+    )
+
+
+def set_active_provider(provider: str) -> LLMConfig:
+    """Switch the runtime LLM provider between 'ollama' and 'nvidia'."""
+    global _ACTIVE_PROVIDER_OVERRIDE
+    normalized = (provider or "").strip().lower()
+    if normalized not in ("ollama", "nvidia"):
+        raise ValueError(
+            f"Unsupported provider '{provider}'. Expected 'ollama' or 'nvidia'."
+        )
+
+    if normalized == "nvidia":
+        nvidia_key = os.getenv("NVIDIA_API_KEY", "").strip() or None
+        if _is_placeholder_nvidia_key(nvidia_key):
+            raise ValueError(
+                "NVIDIA_API_KEY is missing or still set to a placeholder in .env."
+            )
+
+    _ACTIVE_PROVIDER_OVERRIDE = normalized
+    return get_llm_config()
 
 
 # `-> BaseChatModel` is a Python type hint: this function returns any LangChain chat model (Ollama, NVIDIA, etc.).

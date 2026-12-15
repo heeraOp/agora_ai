@@ -149,6 +149,8 @@ export function App() {
         isDebating={debate.isDebating}
         health={debate.health}
         healthLoading={debate.healthLoading}
+        providerSwitching={debate.providerSwitching}
+        researchStatus={debate.researchStatus}
         speechSupported={speech.speechSupported}
         speechEnabled={speech.speechEnabled}
         isMuted={speech.isMuted}
@@ -158,6 +160,7 @@ export function App() {
         onStart={handleStart}
         onStop={debate.stopDebate}
         onRefreshHealth={() => void debate.refreshHealth()}
+        onSwitchProvider={(provider) => void debate.switchProvider(provider)}
         onSpeechEnabledChange={speech.setSpeechEnabled}
         onToggleMute={speech.toggleMute}
       />

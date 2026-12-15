@@ -78,9 +78,20 @@ def _run_graph_sync(rounds: int, web_search_enabled: bool = True, max_sources: i
         "verdict": None,
     }
 
+    import research_pipeline as rp
+
+    no_api_cfg = rp.ResearchConfig(
+        tavily_api_key=None,
+        firecrawl_api_key=None,
+        tavily_max_results=3,
+        firecrawl_timeout=5.0,
+        search_timeout=5.0,
+        tavily_search_depth="basic",
+    )
+
     with patch.object(dg, "get_llm", return_value=fake_llm), patch.object(
         dg, "asearch_web_sources", side_effect=fake_search
-    ):
+    ), patch.object(rp, "get_research_config", return_value=no_api_cfg):
         final_state = asyncio.run(dg.debate_graph.ainvoke(initial_state))
 
     return final_state, seen_prompts
@@ -482,3 +493,43 @@ def test_mid_debate_env_change_does_not_swap_model(monkeypatch):
         assert data["model"] == "qwen3:4b-instruct-2507-q4_K_M"
     finally:
         main.DEBATE_RUNS.clear()
+
+
+def test_provider_switch_endpoint_idle_and_locked(monkeypatch):
+    """Verify POST /api/provider switches between ollama and nvidia when idle and returns 409 when running."""
+    from fastapi.testclient import TestClient
+    import llm_provider
+
+    client = TestClient(main.app)
+    main.DEBATE_RUNS.clear()
+    llm_provider._ACTIVE_PROVIDER_OVERRIDE = None
+
+    try:
+        # Missing/placeholder NVIDIA key returns HTTP 400
+        monkeypatch.setenv("NVIDIA_API_KEY", "YOUR_NVIDIA_API_KEY")
+        r_bad = client.post("/api/provider", json={"provider": "nvidia"})
+        assert r_bad.status_code == 400
+
+        # Valid NVIDIA key switches cleanly to nvidia
+        monkeypatch.setenv("NVIDIA_API_KEY", "nvapi-test-key")
+        r_nv = client.post("/api/provider", json={"provider": "nvidia"})
+        assert r_nv.status_code == 200
+        assert r_nv.json()["provider"] == "nvidia"
+        assert r_nv.json()["model"] == "nvidia/nemotron-3-ultra-550b-a55b"
+
+        # Switch back to ollama
+        r_ol = client.post("/api/provider", json={"provider": "ollama"})
+        assert r_ol.status_code == 200
+        assert r_ol.json()["provider"] == "ollama"
+
+        # While a debate is running, switching returns HTTP 409
+        main.DEBATE_RUNS["active-run"] = main.DebateRun(
+            debate_id="active-run",
+            status="running",
+            llm_config=llm_provider.get_llm_config(),
+        )
+        r_409 = client.post("/api/provider", json={"provider": "nvidia"})
+        assert r_409.status_code == 409
+    finally:
+        main.DEBATE_RUNS.clear()
+        llm_provider._ACTIVE_PROVIDER_OVERRIDE = None

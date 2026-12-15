@@ -7,6 +7,7 @@ import type {
   DebateStatusEvent,
   DebateVerdict,
   HealthStatus,
+  ResearchStatus,
 } from '../types/debate';
 
 // Read the backend URL from Vite environment variables (`import.meta.env`), defaulting to localhost:8000.
@@ -27,13 +28,16 @@ interface UseDebateOptions {
 interface UseDebateReturn {
   health: HealthStatus | null;
   healthLoading: boolean;
+  providerSwitching: boolean;
   isDebating: boolean;
   currentRound: number;
   agentStatuses: Record<AgentId, AgentBackendStatus>;
   messages: DebateMessage[];
   verdict: DebateVerdict | null;
+  researchStatus: ResearchStatus | null;
   error: string | null;
   refreshHealth: () => Promise<void>;
+  switchProvider: (provider: 'ollama' | 'nvidia') => Promise<void>;
   startDebate: (
     topic: string,
     rounds: number,
@@ -141,6 +145,7 @@ export function useDebate(options: UseDebateOptions = {}): UseDebateReturn {
   // Lazy initializers `() => loadSessionState()...` restore the current tab's debate on refresh.
   const [health, setHealth] = useState<HealthStatus | null>(null);
   const [healthLoading, setHealthLoading] = useState<boolean>(true);
+  const [providerSwitching, setProviderSwitching] = useState<boolean>(false);
   const [debateId, setDebateId] = useState<string | null>(
     () => loadSessionState().debateId
   );
@@ -158,6 +163,7 @@ export function useDebate(options: UseDebateOptions = {}): UseDebateReturn {
   const [verdict, setVerdict] = useState<DebateVerdict | null>(
     () => loadSessionState().verdict
   );
+  const [researchStatus, setResearchStatus] = useState<ResearchStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   // `useRef` stores mutable values that persist across renders without causing re-renders.
@@ -278,6 +284,11 @@ export function useDebate(options: UseDebateOptions = {}): UseDebateReturn {
           if (!alreadyHadVerdict) {
             optionsRef.current.onVerdict?.(verdictEvent);
           }
+          break;
+        }
+        case 'research_status': {
+          const researchEvent = parsed as ResearchStatus;
+          setResearchStatus(researchEvent);
           break;
         }
         case 'done': {
@@ -435,6 +446,7 @@ export function useDebate(options: UseDebateOptions = {}): UseDebateReturn {
       setError(null);
       setMessages([]);
       setVerdict(null);
+      setResearchStatus(null);
       setCurrentRound(0);
       setAgentStatuses(INITIAL_STATUSES);
       setDebateId(null);
@@ -498,16 +510,59 @@ export function useDebate(options: UseDebateOptions = {}): UseDebateReturn {
     [connectToEventStream]
   );
 
+  // Switches the active LLM provider between 'ollama' and 'nvidia' when no debate is running
+  const switchProvider = useCallback(
+    async (provider: 'ollama' | 'nvidia') => {
+      if (isDebatingRef.current) return;
+
+      setProviderSwitching(true);
+      setError(null);
+      try {
+        const response = await fetch(`${API_BASE_URL}/api/provider`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ provider }),
+        });
+
+        if (!response.ok) {
+          let detail = `Failed to switch provider (${response.status})`;
+          try {
+            const errJson = await response.json();
+            if (errJson?.detail) detail = String(errJson.detail);
+          } catch {
+            // Keep default detail
+          }
+          throw new Error(detail);
+        }
+
+        const data: HealthStatus = await response.json();
+        setHealth(data);
+      } catch (err) {
+        const message =
+          err instanceof Error ? err.message : 'Failed to switch provider.';
+        setError(message);
+      } finally {
+        setProviderSwitching(false);
+      }
+    },
+    []
+  );
+
   return {
     health,
     healthLoading,
+    providerSwitching,
     isDebating,
     currentRound,
     agentStatuses,
     messages,
     verdict,
+    researchStatus,
     error,
     refreshHealth,
+    switchProvider,
     startDebate,
     stopDebate,
   };

@@ -19,6 +19,19 @@ export interface DebateSource {
   title: string; // Title of the web page or article
   url: string; // Clickable https:// URL
   snippet: string; // Short excerpt from the search result
+  publisher?: string; // Domain or publisher name
+  search_provider?: string; // Which search provider returned this result ("tavily" | "duckduckgo")
+  extraction_status?: string; // Firecrawl extraction outcome ("extracted" | "failed" | "skipped" | "unavailable")
+}
+
+// Cumulative telemetry for the multi-provider research pipeline
+export interface ResearchStatus {
+  active_provider: 'tavily' | 'duckduckgo' | 'none';
+  total_results: number;
+  extracted_pages: number;
+  failed_extractions: number;
+  fallback_activated: boolean;
+  fallback_reason?: string | null;
 }
 
 // `interface` defines the expected property names and value types of a JSON object.
@@ -73,6 +86,9 @@ export interface DebateVerdict {
   negative_feedback: string; // Specific strengths/improvements for Con
   point_comparisons?: PointComparison[]; // Optional structured Pro vs Con point comparisons
   verification_sources?: DebateSource[]; // Optional web search sources used by the Judge to fact-check
+  supported_claims?: string[]; // Claims corroborated by retrieved evidence
+  contradicted_claims?: string[]; // Claims contradicted by retrieved evidence
+  unverified_claims?: string[]; // Claims that could not be verified from retrieved sources
 }
 
 // Payload for SSE "event: done" when the stream finishes normally
