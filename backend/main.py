@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import uuid
 from dataclasses import dataclass, field
 from typing import Any, AsyncGenerator, Literal
@@ -26,6 +27,7 @@ from research_pipeline import (
     ResearchPlanner,
     initial_research_status,
 )
+from topic_analysis import TopicAnalysisError, TopicRejectedError
 
 # Create the FastAPI application instance with title and metadata for Swagger docs (/docs).
 app = FastAPI(
@@ -62,9 +64,15 @@ class DebateRequest(BaseModel):
     @field_validator("topic")
     @classmethod
     def topic_must_not_be_blank(cls, value: str) -> str:
-        cleaned = value.strip()
+        # Strip control characters and collapse whitespace before the topic is
+        # treated as a motion. This prevents hidden newlines/instructions from
+        # leaking into prompts and keeps search queries predictable.
+        cleaned = re.sub(r"[\x00-\x1f\x7f]", " ", value)
+        cleaned = re.sub(r"\s+", " ", cleaned).strip()
         if not cleaned:
             raise ValueError("Debate topic cannot be empty or whitespace.")
+        if not any(ch.isalnum() for ch in cleaned):
+            raise ValueError("Debate topic must contain letters or numbers.")
         return cleaned
 
 
@@ -209,6 +217,7 @@ async def iter_debate_events(
         "messages": [],
         "next_speaker": "affirmative",
         "verdict": None,
+        "topic_brief": None,
         "llm_config": session_config,
         "evidence_registry": EvidenceRegistry(),
         "research_planner": ResearchPlanner(),
@@ -223,8 +232,14 @@ async def iter_debate_events(
         # `astream(..., stream_mode="updates")` yields `{node_name: state_delta}` after each node finishes.
         async for chunk in debate_graph.astream(initial_state, stream_mode="updates"):
             for node_name, update in chunk.items():
+                # 0. Topic Analyst finished -> publish the validated brief for transparency.
+                if node_name == "topic_analyst":
+                    brief = update.get("topic_brief")
+                    if brief:
+                        yield ("topic_brief", dict(brief))
+
                 # 1. Affirmative finished -> emit research_status (if enabled), message, and Negative thinking.
-                if node_name == "affirmative":
+                elif node_name == "affirmative":
                     if debate_req.web_search and update.get("research_status"):
                         yield ("research_status", dict(update["research_status"]))
                     msg = update["messages"][-1]
@@ -284,6 +299,10 @@ async def iter_debate_events(
         yield ("error", {"message": f"Failed to connect to LLM provider: {exc}"})
     except (httpx.TimeoutException, TimeoutError):
         yield ("error", {"message": "LLM request timed out. Please try again."})
+    except TopicRejectedError as exc:
+        yield ("error", {"message": f"Topic rejected: {exc}"})
+    except TopicAnalysisError as exc:
+        yield ("error", {"message": f"Topic analysis failed: {exc}"})
     except JudgeEvaluationError as exc:
         yield ("error", {"message": f"Judge evaluation failed: {exc}"})
     except Exception as exc:  # noqa: BLE001

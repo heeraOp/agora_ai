@@ -104,13 +104,19 @@ def _build_query(topic: str, side: str) -> str:
     return clean_topic
 
 
-def search_web_sources(topic: str, side: str, max_results: int = 3) -> list[dict[str, str]]:
+def search_web_sources(
+    topic: str,
+    side: str,
+    max_results: int = 3,
+    query: str | None = None,
+) -> list[dict[str, str]]:
     """Search DuckDuckGo and return the best 1..3 reliable, distinct `https://` sources.
 
     Args:
         topic: The debate motion/question.
         side: `"affirmative"`, `"negative"`, or `"judge"`.
         max_results: Desired number of sources (strictly capped to 1..3).
+        query: Optional pre-planned query; when omitted a side-specific query is built.
 
     Returns:
         Up to 3 dicts: `[{"title": str, "url": str, "snippet": str}]`.
@@ -121,7 +127,8 @@ def search_web_sources(topic: str, side: str, max_results: int = 3) -> list[dict
 
     # Strictly cap to the best 3 websites so agents cite only top-quality sources.
     limit = max(1, min(3, int(max_results)))
-    query = _build_query(topic, side)
+    planned_query = (query or "").strip()
+    query = planned_query or _build_query(topic, side)
 
     try:
         # Fetch a 12-result candidate pool so we can filter out low-reliability domains and rank the best.
@@ -196,10 +203,11 @@ async def asearch_web_sources(
     topic: str,
     side: str,
     max_results: int = 3,
+    query: str | None = None,
 ) -> list[dict[str, str]]:
     """Async wrapper around `search_web_sources` using `asyncio.to_thread`.
 
     Running the synchronous `ddgs` network call in a worker thread keeps FastAPI's
     async event loop responsive for other requests and SSE heartbeats.
     """
-    return await asyncio.to_thread(search_web_sources, topic, side, max_results)
+    return await asyncio.to_thread(search_web_sources, topic, side, max_results, query)

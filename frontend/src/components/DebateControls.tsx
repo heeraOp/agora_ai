@@ -11,7 +11,7 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
-import type { HealthStatus, ResearchStatus } from '../types/debate';
+import type { HealthStatus, ResearchStatus, TopicBrief } from '../types/debate';
 
 // Props passed from App.tsx into the top header and debate controls bar
 interface DebateControlsProps {
@@ -24,6 +24,7 @@ interface DebateControlsProps {
   healthLoading: boolean;
   providerSwitching: boolean;
   researchStatus: ResearchStatus | null;
+  topicBrief: TopicBrief | null;
   speechSupported: boolean;
   speechEnabled: boolean;
   isMuted: boolean;
@@ -51,6 +52,7 @@ export function DebateControls({
   healthLoading,
   providerSwitching,
   researchStatus,
+  topicBrief,
   speechSupported,
   speechEnabled,
   isMuted,
@@ -397,6 +399,48 @@ export function DebateControls({
             </button>
           </div>
         </form>
+
+        {/* Compact Topic Analyst Brief: the validated motion and research plan */}
+        {topicBrief && (
+          <div className="mt-2.5 flex flex-wrap items-center justify-center gap-2 text-[11px] text-gray-700">
+            <span
+              className="inline-flex max-w-full items-center gap-1.5 rounded-sm border border-[#d6d3cd] bg-white px-2.5 py-0.5 font-medium"
+              title={topicBrief.normalized_motion}
+            >
+              <MessageSquare className="h-3 w-3 shrink-0 text-gray-500" />
+              <span className="truncate">
+                Motion: {topicBrief.normalized_motion}
+              </span>
+            </span>
+            <span className="rounded-sm border border-[#d6d3cd] bg-white px-2.5 py-0.5 font-medium capitalize">
+              {topicBrief.motion_type}
+            </span>
+            <span className="rounded-sm border border-[#d6d3cd] bg-white px-2.5 py-0.5 font-medium">
+              Queries:{' '}
+              {Object.values(topicBrief.search_queries ?? {}).reduce(
+                (total, bucket) => total + (Array.isArray(bucket) ? bucket.length : 0),
+                0
+              )}
+            </span>
+            {topicBrief.analysis_source === 'fallback' && (
+              <span
+                className="rounded-sm border border-amber-300 bg-amber-50 px-2.5 py-0.5 font-semibold text-amber-900"
+                title={topicBrief.analysis_warning || 'Model analysis unavailable'}
+              >
+                Fallback plan
+              </span>
+            )}
+            {topicBrief.ambiguity_flags.length > 0 && (
+              <span
+                className="rounded-sm border border-amber-300 bg-amber-50 px-2.5 py-0.5 font-semibold text-amber-900"
+                title={topicBrief.ambiguity_flags.join(' | ')}
+              >
+                Scope: {topicBrief.ambiguity_flags.length} note
+                {topicBrief.ambiguity_flags.length === 1 ? '' : 's'}
+              </span>
+            )}
+          </div>
+        )}
 
         {/* Compact Research Pipeline Telemetry Strip */}
         {researchStatus && (

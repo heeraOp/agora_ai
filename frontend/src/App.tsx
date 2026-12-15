@@ -158,6 +158,7 @@ export function App() {
         healthLoading={debate.healthLoading}
         providerSwitching={debate.providerSwitching}
         researchStatus={debate.researchStatus}
+        topicBrief={debate.topicBrief}
         speechSupported={speech.speechSupported}
         speechEnabled={speech.speechEnabled}
         isMuted={speech.isMuted}

@@ -8,6 +8,7 @@ import type {
   DebateVerdict,
   HealthStatus,
   ResearchStatus,
+  TopicBrief,
 } from '../types/debate';
 
 // Read the backend URL from Vite environment variables (`import.meta.env`), defaulting to localhost:8000.
@@ -35,6 +36,7 @@ interface UseDebateReturn {
   messages: DebateMessage[];
   verdict: DebateVerdict | null;
   researchStatus: ResearchStatus | null;
+  topicBrief: TopicBrief | null;
   error: string | null;
   refreshHealth: () => Promise<void>;
   switchProvider: (provider: 'ollama' | 'nvidia') => Promise<void>;
@@ -164,6 +166,7 @@ export function useDebate(options: UseDebateOptions = {}): UseDebateReturn {
     () => loadSessionState().verdict
   );
   const [researchStatus, setResearchStatus] = useState<ResearchStatus | null>(null);
+  const [topicBrief, setTopicBrief] = useState<TopicBrief | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   // `useRef` stores mutable values that persist across renders without causing re-renders.
@@ -289,6 +292,11 @@ export function useDebate(options: UseDebateOptions = {}): UseDebateReturn {
         case 'research_status': {
           const researchEvent = parsed as ResearchStatus;
           setResearchStatus(researchEvent);
+          break;
+        }
+        case 'topic_brief': {
+          // The backend validated the motion and planned research before searching.
+          setTopicBrief(parsed as TopicBrief);
           break;
         }
         case 'done': {
@@ -447,6 +455,7 @@ export function useDebate(options: UseDebateOptions = {}): UseDebateReturn {
       setMessages([]);
       setVerdict(null);
       setResearchStatus(null);
+      setTopicBrief(null);
       setCurrentRound(0);
       setAgentStatuses(INITIAL_STATUSES);
       setDebateId(null);
@@ -560,6 +569,7 @@ export function useDebate(options: UseDebateOptions = {}): UseDebateReturn {
     messages,
     verdict,
     researchStatus,
+    topicBrief,
     error,
     refreshHealth,
     switchProvider,

@@ -7,6 +7,11 @@ Three AI agents participate in a structured multi-round debate:
 - **Negative (Con)**: Argues against the topic and challenges Affirmative claims.
 - **AI Judge**: Evaluates the full transcript objectively and returns a structured JSON verdict with scores and feedback.
 
+Before anyone speaks, a **Topic Analyst** validates the motion, defines scope and
+burdens, and plans the research queries. See
+[docs/JUDGE_AND_RESEARCH.md](docs/JUDGE_AND_RESEARCH.md) for the full pipeline,
+the 100-point rubric, and exactly what the Judge can and cannot do.
+
 ---
 
 ## Project Structure
@@ -14,12 +19,17 @@ Three AI agents participate in a structured multi-round debate:
 ```text
 agora_ai/
 ├── backend/
-│   ├── .env.example        # Optional environment configuration
-│   ├── requirements.txt    # Python dependencies
-│   ├── llm_provider.py     # LLM factory (Ollama default + NVIDIA placeholder)
-│   ├── debate_graph.py     # LangGraph StateGraph workflow & agent nodes
-│   └── main.py             # FastAPI server with /api/health and SSE streaming
-├── frontend/               # React + TypeScript + Vite + Tailwind CSS UI
+│   ├── requirements.txt      # Python dependencies
+│   ├── llm_provider.py       # LLM factory (Ollama default + NVIDIA)
+│   ├── topic_analysis.py     # Topic validation, scope brief, research plan
+│   ├── research_pipeline.py  # Tavily/DDG search, Firecrawl extraction, evidence registry
+│   ├── web_search.py         # DuckDuckGo search and source ranking
+│   ├── debate_graph.py       # LangGraph StateGraph workflow, agents, and Judge
+│   ├── main.py               # FastAPI server with health and SSE streaming
+│   └── test_*.py             # Graph, Judge, research, and topic-analysis tests
+├── docs/
+│   └── JUDGE_AND_RESEARCH.md # Judge capabilities and research pipeline reference
+├── frontend/                 # React + TypeScript + Vite + Tailwind CSS UI
 └── README.md
 ```
 
@@ -48,8 +58,9 @@ source .venv/bin/activate
 # Install dependencies
 pip install -r requirements.txt
 
-# (Optional) Copy environment config
-cp .env.example .env
+# (Optional) Create backend/.env with provider and search credentials
+# e.g. LLM_PROVIDER, OLLAMA_MODEL, NVIDIA_API_KEY, NVIDIA_MODEL,
+#      TAVILY_API_KEY, FIRECRAWL_API_KEY (see docs/JUDGE_AND_RESEARCH.md)
 
 # Start the FastAPI server on port 8000
 uvicorn main:app --reload --port 8000
@@ -86,29 +97,36 @@ The debate workflow in `backend/debate_graph.py` is modelled as a **LangGraph `S
   [START]
      │
      ▼
+┌───────────────┐
+│ topic_analyst │  (Validates the motion, sets scope, plans research)
+└──────┬────────┘
+       │
+       ▼
 ┌─────────────┐
 │ affirmative │  (Round N: argues in favour)
 └─────┬───────┘
-      │
-      ▼
+       │
+       ▼
 ┌─────────────┐
 │  negative   │  (Round N: argues against & rebuts)
 └─────┬───────┘
-      │
-      ├─── current_round < max_rounds ──▶ back to affirmative (Round N+1)
-      │
-      └─── current_round == max_rounds ─▶ ┌───────┐
-                                          │ judge │  (Evaluates & outputs JSON verdict)
-                                          └───┬───┘
-                                              │
-                                              ▼
-                                            [END]
+       │
+       ├─── current_round < max_rounds ──▶ back to affirmative (Round N+1)
+       │
+       └─── current_round == max_rounds ─▶ ┌───────┐
+                                           │ judge │  (Evaluates & outputs JSON verdict)
+                                           └───┬───┘
+                                               │
+                                               ▼
+                                             [END]
 ```
 
-1. **Shared State (`DebateState`)**: A `TypedDict` containing `topic`, `max_rounds`, `current_round`, `messages`, `next_speaker`, and `verdict`. Each node receives the current state and returns only the fields it updates.
-2. **Nodes**: Three independent async functions (`affirmative_node`, `negative_node`, `judge_node`), each with its own system prompt.
-3. **Conditional Routing**: `route_after_negative` inspects `next_speaker` after Negative finishes a round—looping back to `affirmative` for the next round or routing to `judge` once all rounds are complete.
-4. **Real-Time SSE Streaming**: `POST /api/debate/stream` runs `debate_graph.astream(initial_state, stream_mode="updates")` and emits Server-Sent Events (`status`, `message`, `verdict`, `done`, `error`) to the frontend as each node completes.
+1. **Shared State (`DebateState`)**: A `TypedDict` containing `topic`, `topic_brief`, `max_rounds`, `current_round`, `messages`, `next_speaker`, `verdict`, the pinned `llm_config`, and the shared research registry/planner.
+2. **Topic Analyst (`topic_analysis.py`)**: Before any search or speech, the model validates the motion and returns a strict JSON brief: normalized motion, definitions, scope assumptions, both burdens, shared factual questions, source hints, ambiguity flags, and a deduplicated four-bucket query plan (`background`, `pro`, `con`, `verification`). The topic is delimited as untrusted data, instruction-like text is flagged, clearly non-debatable input is rejected with a reason, and transport/JSON failures retry once before a deterministic fallback plan is used. The validated brief is emitted as an SSE `topic_brief` event.
+3. **Nodes**: Three independent async functions (`affirmative_node`, `negative_node`, `judge_node`), each with its own system prompt and the shared brief as neutral scope guidance.
+4. **Evidence reuse and search budget**: `ResearchPlanner` consumes the analyst's query plan, never repeats a query, and stops searching when its per-debate budget is exhausted. Each turn merges fresh sources with the shared `EvidenceRegistry`, and the Judge receives a wider evidence dossier (up to 10 deduplicated sources) for fact-checking.
+5. **Conditional Routing**: `route_after_negative` inspects `next_speaker` after Negative finishes a round—looping back to `affirmative` for the next round or routing to `judge` once all rounds are complete.
+6. **Real-Time SSE Streaming**: `POST /api/debate/stream` runs `debate_graph.astream(initial_state, stream_mode="updates")` and emits Server-Sent Events (`topic_brief`, `status`, `message`, `research_status`, `verdict`, `done`, `error`) to the frontend as each node completes.
 
 ---
 

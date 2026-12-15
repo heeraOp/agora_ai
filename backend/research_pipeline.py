@@ -36,6 +36,8 @@ TAVILY_SEARCH_URL = "https://api.tavily.com/search"
 FIRECRAWL_SCRAPE_URL = "https://api.firecrawl.dev/v1/scrape"
 
 MAX_QUERIES_PER_DEBATE = 12
+MAX_SEARCH_QUERY_CHARS = 160
+MAX_PLANNED_QUERIES_PER_BUCKET = 3
 MAX_EXTRACTED_CHARS = 2500
 MAX_TAVILY_RETRIES = 2
 MAX_FIRECRAWL_RETRIES = 1
@@ -188,32 +190,127 @@ def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+def _normalize_search_query(raw: Any) -> str:
+    """Sanitize a planned query: no control characters, URLs, or runaway length."""
+    query = re.sub(r"[\x00-\x1f\x7f]", " ", str(raw or ""))
+    query = re.sub(r"\s+", " ", query).strip().strip("?.,;:")
+    if "http://" in query.lower() or "https://" in query.lower():
+        return ""
+    if len(query) > MAX_SEARCH_QUERY_CHARS:
+        query = query[:MAX_SEARCH_QUERY_CHARS].rsplit(" ", 1)[0].strip()
+    return query if len(query) >= 3 else ""
+
+
+def _query_key(query: str) -> str:
+    """Return the case-insensitive identity used for query deduplication."""
+    return re.sub(r"\s+", " ", query.lower()).strip()
+
+
+def _dedupe_search_queries(queries: list[str]) -> list[str]:
+    """Remove case-insensitive duplicate queries while preserving order."""
+    result: list[str] = []
+    seen: set[str] = set()
+    for query in queries:
+        key = _query_key(query)
+        if key and key not in seen:
+            seen.add(key)
+            result.append(query)
+    return result
+
+
 @dataclass
 class ResearchPlanner:
     """Plans targeted queries per debate side/round and enforces per-debate rate limits."""
 
     max_queries: int = MAX_QUERIES_PER_DEBATE
     queries_executed: int = 0
+    plan: dict[str, list[str]] = field(default_factory=dict)
+    used_queries: set[str] = field(default_factory=set)
+
+    def set_plan(self, plan: dict[str, list[str]] | None) -> None:
+        """Install a validated query plan produced by the Topic Analyst."""
+        normalized: dict[str, list[str]] = {}
+        if isinstance(plan, dict):
+            for bucket in ("background", "pro", "con", "verification"):
+                raw_items = plan.get(bucket)
+                if not isinstance(raw_items, list):
+                    continue
+                cleaned = _dedupe_search_queries(
+                    [q for q in (_normalize_search_query(item) for item in raw_items) if q]
+                )[:MAX_PLANNED_QUERIES_PER_BUCKET]
+                if cleaned:
+                    normalized[bucket] = cleaned
+        self.plan = normalized
+        self.used_queries.clear()
+
+    def _take_next(self, queries: list[str]) -> str | None:
+        """Return the next unused query from a bucket and count it as executed."""
+        for query in queries:
+            key = _query_key(query)
+            if key and key not in self.used_queries:
+                self.used_queries.add(key)
+                self.queries_executed += 1
+                return query
+        return None
 
     def plan_query(self, topic: str, side: str, round_num: int = 1) -> str | None:
-        """Return a targeted search query, or `None` if topic is blank or query cap is reached."""
+        """Return a relevant, not-yet-used query, or `None` when the budget is exhausted."""
         clean_topic = (topic or "").strip()
         if not clean_topic:
             return None
         if self.queries_executed >= self.max_queries:
             return None
 
-        self.queries_executed += 1
         norm_side = (side or "").strip().lower()
-        round_hint = "" if round_num <= 1 else (" studies data" if round_num == 2 else " policy impact")
 
-        if norm_side == "affirmative":
-            return f"{clean_topic} benefits arguments evidence{round_hint}"
-        if norm_side == "negative":
-            return f"{clean_topic} risks criticism counterarguments{round_hint}"
-        if norm_side == "judge":
-            return f"{clean_topic} facts evidence analysis{round_hint}"
-        return f"{clean_topic}{round_hint}".strip()
+        # When the Topic Analyst supplied a plan, use only those queries. Once a
+        # side's buckets are exhausted we reuse the shared evidence registry
+        # instead of paying for another generic search.
+        if self.plan:
+            buckets = {
+                "affirmative": ("pro", "background"),
+                "negative": ("con", "background"),
+                "judge": ("verification", "background", "pro", "con"),
+            }.get(norm_side, ("background",))
+            for bucket in buckets:
+                query = self._take_next(self.plan.get(bucket, []))
+                if query is not None:
+                    return query
+            return None
+
+        return self._take_next(self._fallback_queries(clean_topic, norm_side))
+
+    @staticmethod
+    def _fallback_queries(topic: str, side: str) -> list[str]:
+        """Deterministic, distinct fallback queries when no analyst plan exists."""
+        if side == "affirmative":
+            suffixes = (
+                "benefits evidence",
+                "advantages data",
+                "positive outcomes study",
+                "case study",
+            )
+        elif side == "negative":
+            suffixes = (
+                "risks evidence",
+                "disadvantages data",
+                "negative outcomes study",
+                "counterexample",
+            )
+        elif side == "judge":
+            suffixes = (
+                "fact check evidence",
+                "systematic review",
+                "official data",
+                "expert analysis",
+            )
+        else:
+            return [_normalize_search_query(topic)]
+        return [
+            query
+            for query in (_normalize_search_query(f"{topic} {suffix}") for suffix in suffixes)
+            if query
+        ]
 
 
 @dataclass
@@ -429,7 +526,7 @@ async def run_research_turn(
         current_status["fallback_activated"] = True
         current_status["fallback_reason"] = fallback_reason or "Tavily unavailable; using DuckDuckGo fallback."
         ddg_fn = fallback_search_fn or asearch_web_sources
-        ddg_results = await ddg_fn(topic, side, max_results=limit)
+        ddg_results = await ddg_fn(topic, side, max_results=limit, query=query)
         if ddg_results:
             provider_used = "duckduckgo"
             raw_results = [

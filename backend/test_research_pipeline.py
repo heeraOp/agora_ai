@@ -120,7 +120,7 @@ def test_4_tavily_unavailable_503_and_unusable():
 
 def test_5_duckduckgo_fallback_activation():
     """Scenario 5: DuckDuckGo fallback activates when Tavily fails, and NOT on blank topic."""
-    async def fake_ddg(topic: str, side: str, max_results: int = 3):
+    async def fake_ddg(topic: str, side: str, max_results: int = 3, query: str | None = None):
         return [
             {
                 "title": "Stanford HAI",

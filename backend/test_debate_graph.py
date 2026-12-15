@@ -13,8 +13,41 @@ from pydantic import ValidationError
 
 import debate_graph as dg
 import main
+import topic_analysis as ta
 import web_search
 from main import DebateRequest
+
+
+def _fake_topic_brief_json() -> str:
+    """Valid Topic Analyst payload used by graph-level tests."""
+    return json.dumps(
+        {
+            "normalized_motion": "AI development should be open-source.",
+            "motion_type": "policy",
+            "debatable": True,
+            "rejection_reason": None,
+            "definitions": [
+                {
+                    "term": "open-source",
+                    "definition": "Source code is publicly available for inspection and reuse.",
+                    "why_it_matters": "Defines the scope of the motion.",
+                }
+            ],
+            "scope_assumptions": ["The debate concerns software AI models, not hardware."],
+            "affirmative_burden": ["Show that open-source AI improves innovation and safety."],
+            "negative_burden": ["Show that open-source AI creates unacceptable misuse risks."],
+            "shared_questions": ["Does openness improve auditability without increasing misuse?"],
+            "search_queries": {
+                "background": ["open source AI policy overview"],
+                "pro": ["open source AI innovation evidence", "open source AI safety audit data"],
+                "con": ["open source AI misuse risk evidence", "open source AI security incidents"],
+                "verification": ["open source AI fact check study", "open source AI systematic review"],
+            },
+            "source_hints": ["nature.com", "arxiv.org"],
+            "ambiguity_flags": [],
+            "clarification_question": None,
+        }
+    )
 
 
 class FakeLLM:
@@ -28,6 +61,8 @@ class FakeLLM:
         user_prompt = str(messages[1].content)
         self.seen_prompts.append(user_prompt)
 
+        if "Topic Analyst" in system_prompt:
+            return SimpleNamespace(content=_fake_topic_brief_json())
         if "Impartial AI Debate Judge" in system_prompt or "AI Debate Judge" in system_prompt:
             return SimpleNamespace(
                 content=(
@@ -52,7 +87,7 @@ def _run_graph_sync(rounds: int, web_search_enabled: bool = True, max_sources: i
     seen_prompts: list[str] = []
     fake_llm = FakeLLM(seen_prompts)
 
-    async def fake_search(topic: str, side: str, max_results: int = 3):
+    async def fake_search(topic: str, side: str, max_results: int = 3, query: str | None = None):
         return [
             {
                 "title": f"{side.title()} Source {i}",
@@ -85,8 +120,10 @@ def _run_graph_sync(rounds: int, web_search_enabled: bool = True, max_sources: i
     )
 
     with patch.object(dg, "get_llm", return_value=fake_llm), patch.object(
-        dg, "asearch_web_sources", side_effect=fake_search
-    ), patch.object(rp, "get_research_config", return_value=no_api_cfg):
+        ta, "get_llm", return_value=fake_llm
+    ), patch.object(dg, "asearch_web_sources", side_effect=fake_search), patch.object(
+        rp, "get_research_config", return_value=no_api_cfg
+    ):
         final_state = asyncio.run(dg.debate_graph.ainvoke(initial_state))
 
     return final_state, seen_prompts
@@ -116,16 +153,82 @@ def test_round_transitions_and_message_ordering(rounds: int):
         assert len(msg["sources"]) == 2
         assert all(src["url"].startswith("https://") for src in msg["sources"])
 
-    # Total LLM calls: 2 per round + 1 judge call
-    assert len(seen_prompts) == rounds * 2 + 1
+    # Total LLM calls: 1 topic analyst + 2 per round + 1 judge call
+    assert len(seen_prompts) == rounds * 2 + 2
 
     # Verify later turns see prior arguments in their prompt for genuine rebuttals
     if rounds >= 2:
-        # Round 2 Affirmative prompt (index 2) must contain Round 1 Negative's content
-        assert "Con rebuttal" in seen_prompts[2]
+        # Round 2 Affirmative prompt (index 3, after analyst + round 1) must contain Round 1 Negative's content
+        assert "Con rebuttal" in seen_prompts[3]
         # Judge prompt (last) must contain both sides
         assert "Pro argument" in seen_prompts[-1]
         assert "Con rebuttal" in seen_prompts[-1]
+
+    # The Judge gets the neutral brief plus a dossier that retains earlier rounds' evidence.
+    assert "Neutral topic brief" in seen_prompts[-1]
+    assert "example.com/affirmative/1" in seen_prompts[-1]
+    assert "example.com/negative/1" in seen_prompts[-1]
+
+
+def test_web_search_disabled_never_calls_search_and_still_briefs():
+    """web_search=False must skip all searches while the analyst brief still runs."""
+    seen_prompts: list[str] = []
+    fake_llm = FakeLLM(seen_prompts)
+
+    async def fail_search(*args, **kwargs):
+        raise AssertionError("Web search must not run when web_search=False")
+
+    initial_state: dg.DebateState = {
+        "topic": "Should AI be open-source?",
+        "max_rounds": 1,
+        "current_round": 1,
+        "web_search": False,
+        "max_sources": 3,
+        "messages": [],
+        "next_speaker": "affirmative",
+        "verdict": None,
+    }
+
+    with patch.object(dg, "get_llm", return_value=fake_llm), patch.object(
+        ta, "get_llm", return_value=fake_llm
+    ), patch.object(dg, "asearch_web_sources", side_effect=fail_search):
+        final_state = asyncio.run(dg.debate_graph.ainvoke(initial_state))
+
+    assert final_state["topic_brief"]["analysis_source"] == "llm"
+    assert final_state["verdict"] is not None
+
+
+def test_topic_analyst_failure_falls_back_without_blocking_debate():
+    """A broken analyst model must degrade to the deterministic brief, not stop the debate."""
+    seen_prompts: list[str] = []
+    fake_llm = FakeLLM(seen_prompts)
+
+    class BrokenAnalystLLM:
+        async def ainvoke(self, messages):
+            raise TimeoutError("provider timeout")
+
+    initial_state: dg.DebateState = {
+        "topic": "Should AI be open-source?",
+        "max_rounds": 1,
+        "current_round": 1,
+        "web_search": False,
+        "max_sources": 3,
+        "messages": [],
+        "next_speaker": "affirmative",
+        "verdict": None,
+    }
+
+    with patch.object(dg, "get_llm", return_value=fake_llm), patch.object(
+        ta, "get_llm", return_value=BrokenAnalystLLM()
+    ):
+        final_state = asyncio.run(dg.debate_graph.ainvoke(initial_state))
+
+    brief = final_state["topic_brief"]
+    assert brief is not None
+    assert brief["analysis_source"] == "fallback"
+    assert brief["analysis_warning"]
+    assert brief["search_queries"]["pro"]
+    assert final_state["verdict"] is not None
 
 
 def test_web_search_disabled_sets_empty_sources():
@@ -249,14 +352,14 @@ def test_debate_session_start_reconnect_and_unknown_404():
     seen_prompts: list[str] = []
     fake_llm = FakeLLM(seen_prompts)
 
-    async def fake_search(topic: str, side: str, max_results: int = 3):
+    async def fake_search(topic: str, side: str, max_results: int = 3, query: str | None = None):
         return []
 
     async def run_flow():
         main.DEBATE_RUNS.clear()
         with patch.object(dg, "get_llm", return_value=fake_llm), patch.object(
-            dg, "asearch_web_sources", side_effect=fake_search
-        ):
+            ta, "get_llm", return_value=fake_llm
+        ), patch.object(dg, "asearch_web_sources", side_effect=fake_search):
             transport = httpx.ASGITransport(app=main.app)
             async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
                 # 1. Unknown debate_id returns 404
@@ -283,6 +386,9 @@ def test_debate_session_start_reconnect_and_unknown_404():
                         events_1.append((ev, data))
 
                 assert events_1[0][0] == "status"
+                assert any(
+                    ev == "topic_brief" and d["normalized_motion"] for ev, d in events_1
+                )
                 assert any(ev == "message" and d["agent"] == "affirmative" for ev, d in events_1)
                 assert any(ev == "message" and d["agent"] == "negative" for ev, d in events_1)
                 assert any(ev == "verdict" for ev, _ in events_1)
@@ -314,7 +420,9 @@ def test_debate_session_stop_cancels_background_task():
 
     async def run_stop_flow():
         main.DEBATE_RUNS.clear()
-        with patch.object(dg, "get_llm", return_value=SlowLLM()):
+        with patch.object(dg, "get_llm", return_value=SlowLLM()), patch.object(
+            ta, "get_llm", return_value=SlowLLM()
+        ):
             transport = httpx.ASGITransport(app=main.app)
             async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
                 start_resp = await client.post(
@@ -413,6 +521,8 @@ def test_mid_debate_env_change_does_not_swap_model(monkeypatch):
         async def ainvoke(self, messages):
             observed_models.append(self.model_name)
             sys_prompt = str(messages[0].content)
+            if "Topic Analyst" in sys_prompt:
+                return SimpleNamespace(content=_fake_topic_brief_json())
             if "AI Debate Judge" in sys_prompt:
                 return SimpleNamespace(
                     content=(
@@ -448,11 +558,14 @@ def test_mid_debate_env_change_does_not_swap_model(monkeypatch):
         "llm_config": pinned,
     }
 
-    with patch.object(dg, "get_llm", side_effect=fake_get_llm):
+    with patch.object(dg, "get_llm", side_effect=fake_get_llm), patch.object(
+        ta, "get_llm", side_effect=fake_get_llm
+    ):
         asyncio.run(dg.debate_graph.ainvoke(initial_state))
 
-    # All 3 nodes (affirmative, negative, judge) must have used the pinned Ollama model
+    # All 4 nodes (analyst, affirmative, negative, judge) must use the pinned Ollama model
     assert observed_models == [
+        "qwen3:4b-instruct-2507-q4_K_M",
         "qwen3:4b-instruct-2507-q4_K_M",
         "qwen3:4b-instruct-2507-q4_K_M",
         "qwen3:4b-instruct-2507-q4_K_M",

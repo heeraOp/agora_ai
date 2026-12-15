@@ -24,6 +24,32 @@ export interface DebateSource {
   extraction_status?: string; // Firecrawl extraction outcome ("extracted" | "failed" | "skipped" | "unavailable")
 }
 
+// Neutral topic analysis produced before any searching or debating begins
+export interface TopicDefinition {
+  term: string; // Term the debate depends on (e.g., "open weights")
+  definition: string; // Neutral definition both sides should use
+  why_it_matters: string; // Why agreeing on this term changes the debate
+}
+
+// Payload for SSE "event: topic_brief" from the Topic Analyst node
+export interface TopicBrief {
+  normalized_motion: string; // Neutral restatement of the user's motion
+  motion_type: 'policy' | 'fact' | 'value' | 'prediction' | 'other';
+  debatable: boolean; // False only if the analyst rejected the input
+  definitions: TopicDefinition[]; // Shared terms both sides should honour
+  scope_assumptions: string[]; // What is in and out of scope
+  affirmative_burden: string[]; // What the Pro side must prove
+  negative_burden: string[]; // What the Con side must prove
+  shared_questions: string[]; // Factual questions that could settle the debate
+  search_queries: Record<string, string[]>; // Validated, deduplicated research queries
+  source_hints: string[]; // Suggested authoritative domains
+  ambiguity_flags: string[]; // Unresolved scope issues
+  clarification_question?: string | null;
+  rejection_reason?: string | null;
+  analysis_source: 'llm' | 'fallback'; // Whether the model or deterministic fallback built this
+  analysis_warning?: string | null; // Non-fatal warning (e.g., fallback or prompt-injection note)
+}
+
 // Cumulative telemetry for the multi-provider research pipeline
 export interface ResearchStatus {
   active_provider: 'tavily' | 'duckduckgo' | 'none';
