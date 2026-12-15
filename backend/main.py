@@ -19,7 +19,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, field_validator
 
-from debate_graph import DebateState, debate_graph
+from debate_graph import DebateState, JudgeEvaluationError, debate_graph
 from llm_provider import LLMConfig, get_llm_config, set_active_provider
 from research_pipeline import (
     EvidenceRegistry,
@@ -284,6 +284,8 @@ async def iter_debate_events(
         yield ("error", {"message": f"Failed to connect to LLM provider: {exc}"})
     except (httpx.TimeoutException, TimeoutError):
         yield ("error", {"message": "LLM request timed out. Please try again."})
+    except JudgeEvaluationError as exc:
+        yield ("error", {"message": f"Judge evaluation failed: {exc}"})
     except Exception as exc:  # noqa: BLE001
         yield ("error", {"message": f"Debate error: {exc}"})
 

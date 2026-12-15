@@ -18,7 +18,14 @@ import type {
  * for the browser's text-to-speech engine.
  */
 function formatVerdictSpeech(verdict: DebateVerdict): string {
-  return `The debate has concluded. Winner: ${verdict.winner}. Affirmative scored ${(
+  const outcomeSentence =
+    verdict.winner === 'Inconclusive'
+      ? 'The verdict is inconclusive.'
+      : verdict.winner === 'Draw'
+        ? 'The debate ended in a draw.'
+        : `Winner: ${verdict.winner}.`;
+
+  return `The debate has concluded. ${outcomeSentence} Affirmative scored ${(
     verdict.affirmative_score / 10
   ).toFixed(1)} out of 10, Negative scored ${(
     verdict.negative_score / 10

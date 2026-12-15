@@ -31,20 +31,15 @@ class FakeLLM:
         if "Impartial AI Debate Judge" in system_prompt or "AI Debate Judge" in system_prompt:
             return SimpleNamespace(
                 content=(
-                    '{"winner": "Affirmative", "affirmative_score": 84, '
-                    '"negative_score": 79, "reasoning": "Clear rebuttal.", '
+                    '{"affirmative_rubric": {"evidence_quality": 22, "factual_accuracy": 22, '
+                    '"logical_reasoning": 17, "rebuttal_quality": 13, "argument_completeness": 9, "citation_integrity": 5}, '
+                    '"negative_rubric": {"evidence_quality": 18, "factual_accuracy": 18, '
+                    '"logical_reasoning": 15, "rebuttal_quality": 11, "argument_completeness": 8, "citation_integrity": 5}, '
+                    '"reasoning": "Affirmative provided stronger evidence and clearer rebuttals.", '
                     '"affirmative_feedback": "Strong evidence.", '
                     '"negative_feedback": "Good counterpoints.", '
-                    '"point_comparisons": ['
-                    '{"criterion": "Argument Clarity", "affirmative_point": "Clear thesis.", '
-                    '"negative_point": "Clear rebuttal.", "verdict_note": "Both sides were clear.", "edge": "Tie", "affirmative_score": 8.4, "negative_score": 8.4},'
-                    '{"criterion": "Use of Evidence", "affirmative_point": "Cited open-source adoption.", '
-                    '"negative_point": "Raised misuse risks.", "verdict_note": "Verified adoption data.", "edge": "Affirmative", "affirmative_score": 8.8, "negative_score": 7.5},'
-                    '{"criterion": "Rebuttal Strength", "affirmative_point": "Community audits.", '
-                    '"negative_point": "Lack of enforcement.", "verdict_note": "Valid concern on enforcement.", "edge": "Negative", "affirmative_score": 7.6, "negative_score": 8.2},'
-                    '{"criterion": "Factual Accuracy", "affirmative_point": "Accurate stats.", '
-                    '"negative_point": "General risk claims.", "verdict_note": "Facts matched sources.", "edge": "Affirmative", "affirmative_score": 9.0, "negative_score": 7.4}'
-                    ']}'
+                    '"supported_claims": ["Open-source lowers barriers."], '
+                    '"contradicted_claims": [], "unverified_claims": []}'
                 )
             )
         if "Affirmative (Pro)" in system_prompt:
@@ -108,7 +103,7 @@ def test_round_transitions_and_message_ordering(rounds: int):
     assert final_state["next_speaker"] == "end"
     assert final_state["verdict"] is not None
     assert final_state["verdict"]["winner"] == "Affirmative"
-    assert len(final_state["verdict"]["point_comparisons"]) == 4
+    assert len(final_state["verdict"]["point_comparisons"]) == 6
     assert len(final_state["verdict"]["verification_sources"]) == 2
     assert final_state["verdict"]["verification_sources"][0]["url"].startswith("https://example.com/judge/")
 
@@ -143,43 +138,29 @@ def test_web_search_disabled_sets_empty_sources():
 
 
 def test_judge_query_and_point_comparisons_fallback():
-    """Verify judge search query and robust point_comparisons parsing/fallback."""
+    """Verify judge search query and deterministic 6-dimension rubric point_comparisons."""
     assert "facts evidence analysis" in web_search._build_query("Universal basic income", "judge")
 
-    # Missing point_comparisons falls back cleanly to 4 structured items using overall scores / 10.0
-    fallback_verdict = dg.parse_judge_verdict(
-        '{"winner": "Negative", "affirmative_score": 70, "negative_score": 82, "reasoning": "Stronger."} '
+    verdict = dg.parse_judge_verdict(
+        '{"affirmative_rubric": {"evidence_quality": 18, "factual_accuracy": 18, '
+        '"logical_reasoning": 14, "rebuttal_quality": 10, "argument_completeness": 7, "citation_integrity": 3}, '
+        '"negative_rubric": {"evidence_quality": 22, "factual_accuracy": 21, '
+        '"logical_reasoning": 17, "rebuttal_quality": 12, "argument_completeness": 8, "citation_integrity": 4}, '
+        '"reasoning": "Negative presented stronger evidence."}'
     )
-    assert fallback_verdict["winner"] == "Negative"
-    assert len(fallback_verdict["point_comparisons"]) == 4
-    assert [c["criterion"] for c in fallback_verdict["point_comparisons"]] == [
-        "Argument Clarity",
-        "Use of Evidence",
-        "Rebuttal Strength",
+    assert verdict["winner"] == "Negative"
+    assert verdict["affirmative_score"] == 70
+    assert verdict["negative_score"] == 84
+    assert len(verdict["point_comparisons"]) == 6
+    assert [c["criterion"] for c in verdict["point_comparisons"]] == [
+        "Evidence Quality",
         "Factual Accuracy",
+        "Logical Reasoning",
+        "Rebuttal Quality",
+        "Argument Completeness",
+        "Citation Integrity",
     ]
-    assert all(item["edge"] == "Negative" for item in fallback_verdict["point_comparisons"])
-    assert all(item["affirmative_score"] == 7.0 for item in fallback_verdict["point_comparisons"])
-    assert all(item["negative_score"] == 8.2 for item in fallback_verdict["point_comparisons"])
-
-    # Edge aliases ("pro", "con", "draw") and score clamping/rounding normalize cleanly
-    aliased_verdict = dg.parse_judge_verdict(
-        '{"winner": "Draw", "affirmative_score": 75, "negative_score": 75, '
-        '"point_comparisons": ['
-        '{"criterion": "Argument Clarity", "affirmative_point": "A", "negative_point": "B", "verdict_note": "N", "edge": "pro", "affirmative_score": 12.5, "negative_score": 6.24},'
-        '{"criterion": "Use of Evidence", "affirmative_point": "C", "negative_point": "D", "verdict_note": "M", "edge": "con", "affirmative_score": -1, "negative_score": 8.76},'
-        '{"criterion": "Rebuttal Strength", "affirmative_point": "E", "negative_point": "F", "verdict_note": "K", "edge": "draw"}'
-        ']}'
-    )
-    edges = [c["edge"] for c in aliased_verdict["point_comparisons"]]
-    assert edges == ["Affirmative", "Negative", "Tie"]
-    assert aliased_verdict["point_comparisons"][0]["affirmative_score"] == 10.0
-    assert aliased_verdict["point_comparisons"][0]["negative_score"] == 6.2
-    assert aliased_verdict["point_comparisons"][1]["affirmative_score"] == 0.0
-    assert aliased_verdict["point_comparisons"][1]["negative_score"] == 8.8
-    # Missing per-criterion scores fall back to overall verdict score / 10.0
-    assert aliased_verdict["point_comparisons"][2]["affirmative_score"] == 7.5
-    assert aliased_verdict["point_comparisons"][2]["negative_score"] == 7.5
+    assert all(item["edge"] == "Negative" for item in verdict["point_comparisons"])
 
 
 def test_web_search_error_returns_empty_list():
@@ -435,8 +416,11 @@ def test_mid_debate_env_change_does_not_swap_model(monkeypatch):
             if "AI Debate Judge" in sys_prompt:
                 return SimpleNamespace(
                     content=(
-                        '{"winner": "Affirmative", "affirmative_score": 80, '
-                        '"negative_score": 70, "reasoning": "Locked.", '
+                        '{"affirmative_rubric": {"evidence_quality": 20, "factual_accuracy": 20, '
+                        '"logical_reasoning": 16, "rebuttal_quality": 12, "argument_completeness": 8, "citation_integrity": 4}, '
+                        '"negative_rubric": {"evidence_quality": 17, "factual_accuracy": 18, '
+                        '"logical_reasoning": 14, "rebuttal_quality": 10, "argument_completeness": 7, "citation_integrity": 4}, '
+                        '"reasoning": "Locked.", '
                         '"affirmative_feedback": "Good.", "negative_feedback": "Good."}'
                     )
                 )
@@ -447,7 +431,7 @@ def test_mid_debate_env_change_does_not_swap_model(monkeypatch):
             monkeypatch.setenv("OLLAMA_MODEL", "some-other-ollama-model")
             return SimpleNamespace(content="Argument text")
 
-    def fake_get_llm(temperature: float = 0.7, config=None):
+    def fake_get_llm(temperature: float = 0.7, config=None, max_tokens=None):
         resolved = config or llm_provider.get_llm_config()
         model_name = resolved.nvidia_model if resolved.provider == "nvidia" else resolved.ollama_model
         return RecordingLLM(model_name)

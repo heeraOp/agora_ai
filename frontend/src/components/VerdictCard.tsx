@@ -35,14 +35,18 @@ export function VerdictCard({
         ? 'Winner: Negative (Con)'
         : verdict?.winner === 'Draw'
           ? 'Result: Draw'
-          : '';
+          : verdict?.winner === 'Inconclusive'
+            ? 'Result: Inconclusive'
+            : '';
 
   const bannerStyle =
     verdict?.winner === 'Affirmative'
       ? 'border-[#c5d1c8] bg-[#eef2ef] text-emerald-950'
       : verdict?.winner === 'Negative'
         ? 'border-[#dcc5c2] bg-[#f5ebe9] text-rose-950'
-        : 'border-[#d6d3cd] bg-[#f8f7f4] text-gray-900';
+        : verdict?.winner === 'Inconclusive'
+          ? 'border-[#d8c39e] bg-[#f6ecd9] text-[#6b4f1d]'
+          : 'border-[#d6d3cd] bg-[#f8f7f4] text-gray-900';
 
   return (
     <section className="flex min-w-0 flex-col rounded-sm border border-[#d6d3cd] bg-white">

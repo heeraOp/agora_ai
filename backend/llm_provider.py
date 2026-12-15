@@ -27,6 +27,9 @@ load_dotenv()
 DEFAULT_OLLAMA_BASE_URL = "http://localhost:11434"
 DEFAULT_OLLAMA_MODEL = "qwen3:4b-instruct-2507-q4_K_M"
 DEFAULT_NVIDIA_MODEL = "nvidia/nemotron-3-ultra-550b-a55b"
+# Reasoning models can spend well over a minute thinking before emitting JSON; the
+# client's 60s default causes false timeouts, so allow a larger, env-tunable window.
+DEFAULT_NVIDIA_TIMEOUT_SECONDS = 180.0
 
 # Runtime override set via `POST /api/provider` (None falls back to `LLM_PROVIDER` env var).
 _ACTIVE_PROVIDER_OVERRIDE: str | None = None
@@ -92,13 +95,30 @@ def set_active_provider(provider: str) -> LLMConfig:
     return get_llm_config()
 
 
+def _nvidia_timeout_seconds() -> float:
+    """Resolve the NVIDIA NIM transport timeout, tolerating unset or invalid env values."""
+    raw = os.getenv("NVIDIA_TIMEOUT_SECONDS", "").strip()
+    if not raw:
+        return DEFAULT_NVIDIA_TIMEOUT_SECONDS
+    try:
+        value = float(raw)
+    except ValueError:
+        return DEFAULT_NVIDIA_TIMEOUT_SECONDS
+    return value if value > 0 else DEFAULT_NVIDIA_TIMEOUT_SECONDS
+
+
 # `-> BaseChatModel` is a Python type hint: this function returns any LangChain chat model (Ollama, NVIDIA, etc.).
-def get_llm(temperature: float = 0.5, config: LLMConfig | None = None) -> BaseChatModel:
+def get_llm(
+    temperature: float = 0.5,
+    config: LLMConfig | None = None,
+    max_tokens: int | None = None,
+) -> BaseChatModel:
     """Return a configured LangChain chat model for the active (or pinned) provider.
 
     Args:
         temperature: Sampling temperature (higher = more creative, lower = more deterministic).
         config: Optional pre-snapshotted `LLMConfig` to pin a session's provider/model.
+        max_tokens: Optional max output tokens (NVIDIA defaults to 4096 so reasoning never truncates JSON).
 
     Returns:
         A LangChain `BaseChatModel` instance ready for `.invoke()` or `.ainvoke()`.
@@ -112,11 +132,14 @@ def get_llm(temperature: float = 0.5, config: LLMConfig | None = None) -> BaseCh
 
     # Option 1: Local Ollama (default). Connects to the Ollama server on your machine.
     if config.provider == "ollama":
-        return ChatOllama(
-            model=config.ollama_model,
-            base_url=config.ollama_base_url,
-            temperature=temperature,
-        )
+        ollama_kwargs: dict[str, object] = {
+            "model": config.ollama_model,
+            "base_url": config.ollama_base_url,
+            "temperature": temperature,
+        }
+        if max_tokens is not None:
+            ollama_kwargs["num_predict"] = max_tokens
+        return ChatOllama(**ollama_kwargs)  # type: ignore[arg-type]
 
     # Option 2: NVIDIA NIM API.
     if config.provider == "nvidia":
@@ -135,6 +158,8 @@ def get_llm(temperature: float = 0.5, config: LLMConfig | None = None) -> BaseCh
             model=config.nvidia_model,
             api_key=config.nvidia_api_key,
             temperature=temperature,
+            max_completion_tokens=max_tokens or 4096,
+            timeout=_nvidia_timeout_seconds(),
         )
 
     raise ValueError(

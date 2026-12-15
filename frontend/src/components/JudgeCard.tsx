@@ -65,18 +65,22 @@ export function JudgeCard({
       ? 'border-amber-300 bg-amber-50 text-amber-900'
       : 'border-[#d6d3cd] bg-[#f8f7f4] text-gray-700';
 
-  // Dynamic 4-item checklist that reflects debate progress
+  // Dynamic 6-item checklist reflecting the 100-point rubric as debate rounds progress
   const checklist = [
     {
-      label: 'Argument clarity',
+      label: 'Evidence quality',
       done: isFinalized || messageCount >= 1,
     },
     {
-      label: 'Use of evidence',
+      label: 'Factual accuracy',
       done: isFinalized || messageCount >= 2,
     },
     {
-      label: 'Rebuttal strength',
+      label: 'Logical reasoning',
+      done: isFinalized || messageCount >= 2,
+    },
+    {
+      label: 'Rebuttal quality',
       done:
         isFinalized ||
         (totalRounds > 1
@@ -84,7 +88,11 @@ export function JudgeCard({
           : messageCount >= 2),
     },
     {
-      label: 'Factual accuracy',
+      label: 'Argument completeness',
+      done: isFinalized,
+    },
+    {
+      label: 'Citation integrity',
       done: isFinalized,
     },
   ];
@@ -138,11 +146,18 @@ export function JudgeCard({
           <div className="flex items-center justify-between gap-4">
             <div className="min-w-0">
               <div className="text-xs font-bold tracking-wide uppercase text-gray-900">
-                VERDICT DELIVERED: {verdict.winner.toUpperCase()}
+                {verdict.winner === 'Inconclusive'
+                  ? 'VERDICT: INCONCLUSIVE'
+                  : `VERDICT DELIVERED: ${verdict.winner.toUpperCase()}`}
               </div>
               <div className="mt-0.5 text-xs text-gray-600">
                 Score: {(proScore / 10).toFixed(1)} vs {(conScore / 10).toFixed(1)}
               </div>
+              {verdict.winner === 'Inconclusive' && verdict.inconclusive_reason && (
+                <div className="mt-1 [overflow-wrap:anywhere] text-[11px] text-[#6b4f1d]">
+                  {verdict.inconclusive_reason}
+                </div>
+              )}
             </div>
 
             {/* Horizontal Segmented Score Bar */}

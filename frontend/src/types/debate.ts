@@ -78,12 +78,17 @@ export interface PointComparison {
 
 // Payload for SSE "event: verdict" when the AI Judge finishes scoring
 export interface DebateVerdict {
-  winner: 'Affirmative' | 'Negative' | 'Draw'; // Union type ensuring winner is one of the 3 exact outcomes
+  winner: 'Affirmative' | 'Negative' | 'Draw' | 'Inconclusive'; // Union type ensuring winner is one of the 4 exact outcomes
   affirmative_score: number; // Score out of 100 for the Pro side
   negative_score: number; // Score out of 100 for the Con side
   reasoning: string; // Judge's explanation of why the winner was chosen
   affirmative_feedback: string; // Specific strengths/improvements for Pro
   negative_feedback: string; // Specific strengths/improvements for Con
+  inconclusive_reason?: string | null; // Optional explanation when outcome is Inconclusive
+  rubric_breakdown?: {
+    affirmative: Record<string, number>;
+    negative: Record<string, number>;
+  }; // Optional 6-criterion 100-point rubric breakdown
   point_comparisons?: PointComparison[]; // Optional structured Pro vs Con point comparisons
   verification_sources?: DebateSource[]; // Optional web search sources used by the Judge to fact-check
   supported_claims?: string[]; // Claims corroborated by retrieved evidence

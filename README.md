@@ -112,9 +112,11 @@ The debate workflow in `backend/debate_graph.py` is modelled as a **LangGraph `S
 
 ---
 
-## Future NVIDIA API Support
+## NVIDIA NIM Support
 
-`backend/llm_provider.py` isolates model creation behind `get_llm()`. To switch from local Ollama to NVIDIA NIM in the future:
+`backend/llm_provider.py` isolates model creation behind `get_llm()`, so the same debate graph and Judge pipeline work with either provider. To use NVIDIA NIM:
 1. Install `langchain-nvidia-ai-endpoints`.
-2. Enable the `ChatNVIDIA` branch in `backend/llm_provider.py`.
-3. Set `LLM_PROVIDER=nvidia` and `NVIDIA_API_KEY=...` in `backend/.env`.
+2. Set `LLM_PROVIDER=nvidia` and `NVIDIA_API_KEY=...` in `backend/.env`.
+3. Optionally set `NVIDIA_MODEL` (default: `nvidia/nemotron-3-ultra-550b-a55b`) and `NVIDIA_TIMEOUT_SECONDS` (default: `180`) so reasoning models have enough time to finish before the transport times out.
+4. Alternatively, switch providers at runtime with `POST /api/provider` while no debate session is active.
+5. Restart the backend after changing environment variables.

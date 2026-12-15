@@ -329,9 +329,13 @@ def test_10_complete_research_workflow_and_judge_claims():
     assert status["failed_extractions"] == 0
     assert status["fallback_activated"] is False
 
-    # Verify Judge claim-verification parsing
+    # Verify Judge claim-verification parsing with 100-pt rubric
     verdict = dg.parse_judge_verdict(
-        '{"winner": "Affirmative", "affirmative_score": 85, "negative_score": 70, '
+        '{"affirmative_rubric": {"evidence_quality": 22, "factual_accuracy": 22, '
+        '"logical_reasoning": 17, "rebuttal_quality": 12, "argument_completeness": 8, "citation_integrity": 4}, '
+        '"negative_rubric": {"evidence_quality": 17, "factual_accuracy": 18, '
+        '"logical_reasoning": 14, "rebuttal_quality": 10, "argument_completeness": 7, "citation_integrity": 4}, '
+        '"reasoning": "Affirmative backed claims with Brookings evidence.", '
         '"supported_claims": ["Open-source lowers barriers."], '
         '"contradicted_claims": ["No security audits exist."], '
         '"unverified_claims": ["Exact 2030 GDP impact."]}'
