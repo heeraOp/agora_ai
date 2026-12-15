@@ -1,4 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  API_BASE_URL,
+  extractApiError,
+  getApiHeaders,
+  parseJsonResponse,
+} from '../config/api';
 import type {
   AgentBackendStatus,
   AgentId,
@@ -12,10 +18,9 @@ import type {
   TopicBrief,
 } from '../types/debate';
 
-// Read the backend URL from Vite environment variables (`import.meta.env`), defaulting to localhost:8000.
-// `.replace(/\/$/, '')` strips any trailing slash so `${API_BASE_URL}/api/...` never has double slashes.
-const API_BASE_URL =
-  import.meta.env.VITE_API_URL?.replace(/\/$/, '') || 'http://localhost:8000';
+const MAX_SSE_RECONNECTS = 2;
+const SSE_RECONNECT_DELAY_MS = 1500;
+const HEALTH_TIMEOUT_MS = 8000;
 
 // Optional callbacks so the parent component can react to new messages, verdicts, or stops
 interface UseDebateOptions {
@@ -225,15 +230,24 @@ export function useDebate(options: UseDebateOptions = {}): UseDebateReturn {
     }
   }, [debateId, isDebating, messages, currentRound, verdict]);
 
-  // Calls GET /api/health to check if the backend and Ollama are reachable
+  // Calls GET /api/health to check if the backend and active provider are reachable
   const refreshHealth = useCallback(async () => {
     setHealthLoading(true);
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), HEALTH_TIMEOUT_MS);
     try {
-      const response = await fetch(`${API_BASE_URL}/api/health`);
+      const response = await fetch(`${API_BASE_URL}/api/health`, {
+        headers: getApiHeaders(),
+        signal: controller.signal,
+      });
       if (!response.ok) {
-        throw new Error(`Health check failed (${response.status})`);
+        const detail = await extractApiError(
+          response,
+          `Health check failed (${response.status})`
+        );
+        throw new Error(detail);
       }
-      const data: HealthStatus = await response.json();
+      const data = await parseJsonResponse<HealthStatus>(response);
       setHealth((prev) => {
         // Do not overwrite the session's locked model/provider while a debate is active
         if (isDebatingRef.current && prev?.model) {
@@ -247,7 +261,11 @@ export function useDebate(options: UseDebateOptions = {}): UseDebateReturn {
       });
     } catch (err) {
       const message =
-        err instanceof Error ? err.message : 'Unable to reach backend';
+        err instanceof DOMException && err.name === 'AbortError'
+          ? 'Backend health check timed out'
+          : err instanceof Error
+            ? err.message
+            : 'Unable to reach backend';
       setHealth({
         status: 'error',
         model: 'unknown',
@@ -256,6 +274,7 @@ export function useDebate(options: UseDebateOptions = {}): UseDebateReturn {
         error: message,
       });
     } finally {
+      window.clearTimeout(timer);
       setHealthLoading(false);
     }
   }, []);
@@ -263,11 +282,13 @@ export function useDebate(options: UseDebateOptions = {}): UseDebateReturn {
   // Fetch selectable models per provider from GET /api/models
   const refreshModels = useCallback(async () => {
     try {
-      const response = await fetch(`${API_BASE_URL}/api/models`);
+      const response = await fetch(`${API_BASE_URL}/api/models`, {
+        headers: getApiHeaders(),
+      });
       if (!response.ok) return;
-      const data = (await response.json()) as {
+      const data = await parseJsonResponse<{
         models?: Partial<Record<LLMProvider, string[]>>;
-      };
+      }>(response);
       if (data?.models) {
         setAvailableModels((prev) => ({
           ollama: data.models?.ollama ?? prev.ollama,
@@ -361,69 +382,105 @@ export function useDebate(options: UseDebateOptions = {}): UseDebateReturn {
       const controller = new AbortController();
       abortControllerRef.current = controller;
 
+      let cursor = afterIndex;
+      let reconnectAttempt = 0;
+
       try {
-        const query = afterIndex > 0 ? `?after=${afterIndex}` : '';
-        const response = await fetch(`${API_BASE_URL}/api/debate/events/${id}${query}`, {
-          method: 'GET',
-          signal: controller.signal,
-        });
-
-        // If the backend restarted and lost the in-memory run, reset debating state cleanly
-        if (response.status === 404) {
-          setIsDebating(false);
-          setAgentStatuses(INITIAL_STATUSES);
-          return;
-        }
-
-        if (!response.ok) {
-          let detail = `Request failed with status ${response.status}`;
+        while (!controller.signal.aborted) {
+          let terminalSeen = false;
           try {
-            const errJson = await response.json();
-            if (errJson?.detail) detail = String(errJson.detail);
-          } catch {
-            // Keep default detail
-          }
-          throw new Error(detail);
-        }
+            const query = cursor > 0 ? `?after=${cursor}` : '';
+            const response = await fetch(
+              `${API_BASE_URL}/api/debate/events/${id}${query}`,
+              {
+                method: 'GET',
+                headers: getApiHeaders({ Accept: 'text/event-stream' }),
+                signal: controller.signal,
+              }
+            );
 
-        if (!response.body) {
-          throw new Error('ReadableStream is not supported by this browser.');
-        }
+            // If the backend restarted and lost the in-memory run, reset debating state cleanly
+            if (response.status === 404) {
+              setIsDebating(false);
+              setAgentStatuses(INITIAL_STATUSES);
+              return;
+            }
 
-        // Read the streaming response body incrementally using ReadableStream + TextDecoder
-        const reader = response.body.getReader();
-        const decoder = new TextDecoder();
-        let buffer = '';
+            if (!response.ok) {
+              const detail = await extractApiError(
+                response,
+                `Request failed with status ${response.status}`
+              );
+              throw new Error(detail);
+            }
 
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
+            if (!response.body) {
+              throw new Error('ReadableStream is not supported by this browser.');
+            }
 
-          buffer += decoder.decode(value, { stream: true });
-          const blocks = buffer.split(/\r?\n\r?\n/);
-          buffer = blocks.pop() ?? '';
+            // Read the streaming response body incrementally using ReadableStream + TextDecoder
+            const reader = response.body.getReader();
+            const decoder = new TextDecoder();
+            let buffer = '';
 
-          for (const block of blocks) {
-            const parsedBlock = parseSseBlock(block);
-            if (parsedBlock) {
-              handleSseEvent(parsedBlock.event, parsedBlock.data);
+            while (true) {
+              const { done, value } = await reader.read();
+              if (done) break;
+
+              buffer += decoder.decode(value, { stream: true });
+              const blocks = buffer.split(/\r?\n\r?\n/);
+              buffer = blocks.pop() ?? '';
+
+              for (const block of blocks) {
+                const parsedBlock = parseSseBlock(block);
+                if (parsedBlock) {
+                  cursor += 1;
+                  if (parsedBlock.event === 'done' || parsedBlock.event === 'error') {
+                    terminalSeen = true;
+                  }
+                  handleSseEvent(parsedBlock.event, parsedBlock.data);
+                }
+              }
+            }
+
+            if (buffer.trim()) {
+              const parsedBlock = parseSseBlock(buffer);
+              if (parsedBlock) {
+                cursor += 1;
+                if (parsedBlock.event === 'done' || parsedBlock.event === 'error') {
+                  terminalSeen = true;
+                }
+                handleSseEvent(parsedBlock.event, parsedBlock.data);
+              }
+            }
+
+            if (terminalSeen || controller.signal.aborted) {
+              return;
+            }
+          } catch (err) {
+            if (err instanceof DOMException && err.name === 'AbortError') {
+              return;
+            }
+            if (reconnectAttempt >= MAX_SSE_RECONNECTS) {
+              const message =
+                err instanceof Error ? err.message : 'Failed to connect to debate stream.';
+              setError(message);
+              return;
             }
           }
-        }
 
-        if (buffer.trim()) {
-          const parsedBlock = parseSseBlock(buffer);
-          if (parsedBlock) {
-            handleSseEvent(parsedBlock.event, parsedBlock.data);
+          if (reconnectAttempt >= MAX_SSE_RECONNECTS || controller.signal.aborted) {
+            if (!terminalSeen && !controller.signal.aborted) {
+              setError('Debate stream closed unexpectedly before finishing.');
+            }
+            return;
           }
+
+          reconnectAttempt += 1;
+          await new Promise<void>((resolve) => {
+            window.setTimeout(resolve, SSE_RECONNECT_DELAY_MS);
+          });
         }
-      } catch (err) {
-        if (err instanceof DOMException && err.name === 'AbortError') {
-          return;
-        }
-        const message =
-          err instanceof Error ? err.message : 'Failed to connect to debate stream.';
-        setError(message);
       } finally {
         if (abortControllerRef.current === controller) {
           abortControllerRef.current = null;
@@ -460,6 +517,7 @@ export function useDebate(options: UseDebateOptions = {}): UseDebateReturn {
       // Fire-and-forget backend cancellation
       void fetch(`${API_BASE_URL}/api/debate/stop/${activeId}`, {
         method: 'POST',
+        headers: getApiHeaders(),
       }).catch(() => {
         // Ignore network errors on stop
       });
@@ -502,9 +560,9 @@ export function useDebate(options: UseDebateOptions = {}): UseDebateReturn {
       try {
         const response = await fetch(`${API_BASE_URL}/api/debate/start`, {
           method: 'POST',
-          headers: {
+          headers: getApiHeaders({
             'Content-Type': 'application/json',
-          },
+          }),
           body: JSON.stringify({
             topic: trimmedTopic,
             rounds,
@@ -514,17 +572,14 @@ export function useDebate(options: UseDebateOptions = {}): UseDebateReturn {
         });
 
         if (!response.ok) {
-          let detail = `Request failed with status ${response.status}`;
-          try {
-            const errJson = await response.json();
-            if (errJson?.detail) detail = String(errJson.detail);
-          } catch {
-            // Keep default detail
-          }
+          const detail = await extractApiError(
+            response,
+            `Request failed with status ${response.status}`
+          );
           throw new Error(detail);
         }
 
-        const data = (await response.json()) as { debate_id: string };
+        const data = await parseJsonResponse<{ debate_id: string }>(response);
         const newDebateId = data.debate_id;
         debateIdRef.current = newDebateId;
         setDebateId(newDebateId);
@@ -581,7 +636,7 @@ export function useDebate(options: UseDebateOptions = {}): UseDebateReturn {
         if (debateIdRef.current) {
           res = await fetch(
             `${API_BASE_URL}/api/debate/retry-judge/${debateIdRef.current}`,
-            { method: 'POST' }
+            { method: 'POST', headers: getApiHeaders() }
           );
         }
 
@@ -589,9 +644,9 @@ export function useDebate(options: UseDebateOptions = {}): UseDebateReturn {
         if (!res || res.status === 404) {
           res = await fetch(`${API_BASE_URL}/api/debate/retry-judge`, {
             method: 'POST',
-            headers: {
+            headers: getApiHeaders({
               'Content-Type': 'application/json',
-            },
+            }),
             body: JSON.stringify({
               topic: topic.trim() || 'Debate Topic',
               rounds,
@@ -604,17 +659,14 @@ export function useDebate(options: UseDebateOptions = {}): UseDebateReturn {
         }
 
         if (!res.ok) {
-          let detail = `Retry failed with status ${res.status}`;
-          try {
-            const errJson = await res.json();
-            if (errJson?.detail) detail = String(errJson.detail);
-          } catch {
-            // Keep default detail
-          }
+          const detail = await extractApiError(
+            res,
+            `Retry failed with status ${res.status}`
+          );
           throw new Error(detail);
         }
 
-        const data = (await res.json()) as { debate_id: string; after?: number };
+        const data = await parseJsonResponse<{ debate_id: string; after?: number }>(res);
         debateIdRef.current = data.debate_id;
         setDebateId(data.debate_id);
         await connectToEventStream(data.debate_id, data.after ?? 0);
@@ -639,24 +691,21 @@ export function useDebate(options: UseDebateOptions = {}): UseDebateReturn {
       try {
         const response = await fetch(`${API_BASE_URL}/api/provider`, {
           method: 'POST',
-          headers: {
+          headers: getApiHeaders({
             'Content-Type': 'application/json',
-          },
+          }),
           body: JSON.stringify(model ? { provider, model } : { provider }),
         });
 
         if (!response.ok) {
-          let detail = `Failed to switch provider (${response.status})`;
-          try {
-            const errJson = await response.json();
-            if (errJson?.detail) detail = String(errJson.detail);
-          } catch {
-            // Keep default detail
-          }
+          const detail = await extractApiError(
+            response,
+            `Failed to switch provider (${response.status})`
+          );
           throw new Error(detail);
         }
 
-        const data: HealthStatus = await response.json();
+        const data = await parseJsonResponse<HealthStatus>(response);
         setHealth(data);
         void refreshModels();
       } catch (err) {

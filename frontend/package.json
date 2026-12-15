@@ -1,13 +1,16 @@
 {
   "name": "frontend",
   "private": true,
-  "version": "0.0.0",
+  "version": "1.0.0",
   "type": "module",
+  "engines": {
+    "node": ">=20.19.0"
+  },
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
-    "test:script": "node scripts/check-debate-script.ts",
+    "test:script": "node scripts/check-debate-script.ts && node scripts/check-production-ready.ts",
     "preview": "vite preview"
   },
   "dependencies": {
