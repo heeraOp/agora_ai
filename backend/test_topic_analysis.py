@@ -74,6 +74,7 @@ def test_sanitize_topic_input_normalizes_and_rejects_junk():
 def test_parse_topic_brief_valid_payload():
     brief = ta.parse_topic_brief(json.dumps(_brief()), "Should plastic bags be banned?")
 
+    assert brief["original_topic"] == "Should plastic bags be banned?"
     assert brief["normalized_motion"] == "Governments should ban single-use plastic bags."
     assert brief["motion_type"] == "policy"
     assert brief["analysis_source"] == "llm"
@@ -85,10 +86,26 @@ def test_parse_topic_brief_valid_payload():
     assert brief["source_hints"] == ["unep.org", "oecd.org"]
 
 
-def test_parse_topic_brief_rejects_non_debatable_input():
-    payload = _brief(debatable=False, rejection_reason="This is not a motion.")
-    with pytest.raises(ta.TopicRejectedError, match="not a motion"):
-        ta.parse_topic_brief(json.dumps(payload), "hello")
+def test_parse_topic_brief_converts_semantic_rejection_into_warning():
+    payload = _brief(debatable=False, rejection_reason="This is broad or unconventional.")
+    brief = ta.parse_topic_brief(json.dumps(payload), "hello world")
+
+    assert brief["original_topic"] == "hello world"
+    assert brief["normalized_motion"]
+    assert "broad or unconventional" in (brief.get("analysis_warning") or "")
+
+
+def test_parse_topic_brief_normalizes_model_refusal_motion():
+    payload = _brief(
+        normalized_motion="I cannot analyze this controversial topic.",
+        analysis_warning="Sensitive subject matter.",
+    )
+    brief = ta.parse_topic_brief(json.dumps(payload), "controversial topic")
+
+    assert brief["original_topic"] == "controversial topic"
+    assert "cannot" not in brief["normalized_motion"].lower()
+    assert "Sensitive subject matter." in (brief.get("analysis_warning") or "")
+    assert "neutral proposition" in (brief.get("analysis_warning") or "")
 
 
 def test_parse_topic_brief_invalid_json_raises():
@@ -166,13 +183,25 @@ def test_analyze_topic_falls_back_after_invalid_json():
     assert brief["search_queries"]["pro"]
 
 
-def test_analyze_topic_propagates_explicit_rejection_without_retry():
-    llm = FakeTopicLLM([json.dumps(_brief(debatable=False, rejection_reason="Unsafe input."))])
+def test_analyze_topic_accepts_legacy_rejection_with_warning_and_no_block():
+    llm = FakeTopicLLM([json.dumps(_brief(debatable=False, rejection_reason="Broad or ambiguous input."))])
     with patch.object(ta, "get_llm", return_value=llm):
-        with pytest.raises(ta.TopicRejectedError):
-            asyncio.run(ta.analyze_topic("Unsafe input"))
+        brief = asyncio.run(ta.analyze_topic("Broad topic"))
 
     assert llm.calls == 1
+    assert brief["original_topic"] == "Broad topic"
+    assert brief["normalized_motion"]
+    assert "Broad or ambiguous input." in (brief.get("analysis_warning") or "")
+
+
+def test_analyze_topic_handles_unconventional_and_broad_inputs():
+    llm = FakeTopicLLM([json.dumps(_brief(normalized_motion="Pineapple on pizza should be considered acceptable."))])
+    with patch.object(ta, "get_llm", return_value=llm):
+        brief = asyncio.run(ta.analyze_topic("pineapple pizza"))
+
+    assert brief["original_topic"] == "pineapple pizza"
+    assert brief["search_queries"]["pro"]
+    assert brief["search_queries"]["con"]
 
 
 def test_analyze_topic_flags_instruction_like_topic():

@@ -33,9 +33,10 @@ export interface TopicDefinition {
 
 // Payload for SSE "event: topic_brief" from the Topic Analyst node
 export interface TopicBrief {
+  original_topic?: string; // Preserved user submission before normalization
   normalized_motion: string; // Neutral restatement of the user's motion
   motion_type: 'policy' | 'fact' | 'value' | 'prediction' | 'other';
-  debatable: boolean; // False only if the analyst rejected the input
+  debatable?: boolean; // Optional legacy field; topics are never semantically rejected
   definitions: TopicDefinition[]; // Shared terms both sides should honour
   scope_assumptions: string[]; // What is in and out of scope
   affirmative_burden: string[]; // What the Pro side must prove

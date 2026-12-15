@@ -402,42 +402,67 @@ export function DebateControls({
 
         {/* Compact Topic Analyst Brief: the validated motion and research plan */}
         {topicBrief && (
-          <div className="mt-2.5 flex flex-wrap items-center justify-center gap-2 text-[11px] text-gray-700">
-            <span
-              className="inline-flex max-w-full items-center gap-1.5 rounded-sm border border-[#d6d3cd] bg-white px-2.5 py-0.5 font-medium"
-              title={topicBrief.normalized_motion}
-            >
-              <MessageSquare className="h-3 w-3 shrink-0 text-gray-500" />
-              <span className="truncate">
-                Motion: {topicBrief.normalized_motion}
+          <div className="mt-2.5 space-y-1.5 text-[11px] text-gray-700">
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              <span
+                className="inline-flex max-w-full items-center gap-1.5 rounded-sm border border-[#d6d3cd] bg-white px-2.5 py-0.5 font-medium"
+                title={topicBrief.normalized_motion}
+              >
+                <MessageSquare className="h-3 w-3 shrink-0 text-gray-500" />
+                <span className="truncate">
+                  Motion: {topicBrief.normalized_motion}
+                </span>
               </span>
-            </span>
-            <span className="rounded-sm border border-[#d6d3cd] bg-white px-2.5 py-0.5 font-medium capitalize">
-              {topicBrief.motion_type}
-            </span>
-            <span className="rounded-sm border border-[#d6d3cd] bg-white px-2.5 py-0.5 font-medium">
-              Queries:{' '}
-              {Object.values(topicBrief.search_queries ?? {}).reduce(
-                (total, bucket) => total + (Array.isArray(bucket) ? bucket.length : 0),
-                0
+              <span className="rounded-sm border border-[#d6d3cd] bg-white px-2.5 py-0.5 font-medium capitalize">
+                {topicBrief.motion_type}
+              </span>
+              <span className="rounded-sm border border-[#d6d3cd] bg-white px-2.5 py-0.5 font-medium">
+                Queries:{' '}
+                {Object.values(topicBrief.search_queries ?? {}).reduce(
+                  (total, bucket) => total + (Array.isArray(bucket) ? bucket.length : 0),
+                  0
+                )}
+              </span>
+              {topicBrief.analysis_source === 'fallback' && (
+                <span
+                  className="rounded-sm border border-amber-300 bg-amber-50 px-2.5 py-0.5 font-semibold text-amber-900"
+                  title={topicBrief.analysis_warning || 'Model analysis unavailable'}
+                >
+                  Fallback plan
+                </span>
               )}
-            </span>
-            {topicBrief.analysis_source === 'fallback' && (
-              <span
-                className="rounded-sm border border-amber-300 bg-amber-50 px-2.5 py-0.5 font-semibold text-amber-900"
-                title={topicBrief.analysis_warning || 'Model analysis unavailable'}
-              >
-                Fallback plan
-              </span>
-            )}
-            {topicBrief.ambiguity_flags.length > 0 && (
-              <span
-                className="rounded-sm border border-amber-300 bg-amber-50 px-2.5 py-0.5 font-semibold text-amber-900"
-                title={topicBrief.ambiguity_flags.join(' | ')}
-              >
-                Scope: {topicBrief.ambiguity_flags.length} note
-                {topicBrief.ambiguity_flags.length === 1 ? '' : 's'}
-              </span>
+              {topicBrief.ambiguity_flags.length > 0 && (
+                <span
+                  className="rounded-sm border border-amber-300 bg-amber-50 px-2.5 py-0.5 font-semibold text-amber-900"
+                  title={topicBrief.ambiguity_flags.join(' | ')}
+                >
+                  Scope: {topicBrief.ambiguity_flags.length} note
+                  {topicBrief.ambiguity_flags.length === 1 ? '' : 's'}
+                </span>
+              )}
+            </div>
+
+            {/* Non-blocking warnings & clarification suggestions (never prevent debating) */}
+            {(topicBrief.analysis_warning ||
+              topicBrief.clarification_question ||
+              topicBrief.ambiguity_flags.length > 0) && (
+              <div className="mx-auto max-w-3xl rounded-sm border border-amber-200 bg-amber-50/70 px-3 py-1.5 text-center text-[11px] text-amber-950">
+                {topicBrief.analysis_warning && (
+                  <p className="font-medium [overflow-wrap:anywhere]">
+                    Warning: {topicBrief.analysis_warning}
+                  </p>
+                )}
+                {topicBrief.ambiguity_flags.length > 0 && (
+                  <p className="text-amber-900 [overflow-wrap:anywhere]">
+                    Scope notes: {topicBrief.ambiguity_flags.join(' • ')}
+                  </p>
+                )}
+                {topicBrief.clarification_question && (
+                  <p className="italic text-amber-800 [overflow-wrap:anywhere]">
+                    Optional clarification: {topicBrief.clarification_question}
+                  </p>
+                )}
+              </div>
             )}
           </div>
         )}

@@ -27,7 +27,7 @@ from research_pipeline import (
     ResearchPlanner,
     initial_research_status,
 )
-from topic_analysis import TopicAnalysisError, TopicRejectedError
+from topic_analysis import TopicAnalysisError
 
 # Create the FastAPI application instance with title and metadata for Swagger docs (/docs).
 app = FastAPI(
@@ -299,8 +299,6 @@ async def iter_debate_events(
         yield ("error", {"message": f"Failed to connect to LLM provider: {exc}"})
     except (httpx.TimeoutException, TimeoutError):
         yield ("error", {"message": "LLM request timed out. Please try again."})
-    except TopicRejectedError as exc:
-        yield ("error", {"message": f"Topic rejected: {exc}"})
     except TopicAnalysisError as exc:
         yield ("error", {"message": f"Topic analysis failed: {exc}"})
     except JudgeEvaluationError as exc:

@@ -14,3 +14,57 @@
     -moz-osx-font-smoothing: grayscale;
   }
 }
+
+/* ---------------------------------------------------------------------------
+   Dedicated debate-script print layout (PDF via the browser print dialog)
+   --------------------------------------------------------------------------- */
+@page {
+  size: A4;
+  margin: 18mm 16mm;
+}
+
+@media screen {
+  .debate-script-print {
+    display: none;
+  }
+}
+
+@media print {
+  html,
+  body {
+    background: #ffffff !important;
+    color: #111827;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .debate-script-print {
+    display: block !important;
+    width: 100%;
+  }
+
+  .script-title-page {
+    break-after: page;
+    page-break-after: always;
+  }
+
+  .script-page-break {
+    break-before: page;
+    page-break-before: always;
+  }
+
+  .script-avoid-break {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .debate-script-print h2,
+  .debate-script-print h3 {
+    break-after: avoid;
+    page-break-after: avoid;
+  }
+
+  .debate-script-print a {
+    color: inherit;
+  }
+}

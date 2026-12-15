@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { ChevronDown, ExternalLink, Volume2 } from 'lucide-react';
 import type { DebateMessage, DebateVerdict } from '../types/debate';
+import type { DebateScript } from '../utils/debateScript';
+import { DownloadScriptMenu } from './DownloadScriptMenu';
 
 // Props for the chronological debate transcript section
 interface TranscriptProps {
@@ -8,6 +10,7 @@ interface TranscriptProps {
   verdict: DebateVerdict | null;
   currentRound: number;
   totalRounds: number;
+  script: DebateScript;
   speakingMessageId: string | null;
   speechSupported: boolean;
   isMuted: boolean;
@@ -24,6 +27,7 @@ export function Transcript({
   verdict,
   currentRound,
   totalRounds,
+  script,
   speakingMessageId,
   speechSupported,
   isMuted,
@@ -40,13 +44,16 @@ export function Transcript({
   return (
     <section className="flex min-w-0 flex-col rounded-sm border border-[#d6d3cd] bg-white">
       {/* Transcript Header */}
-      <div className="flex items-center justify-between border-b border-[#e5e2dc] px-5 py-3.5">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#e5e2dc] px-5 py-3.5">
         <h2 className="font-serif text-sm font-bold text-gray-900">
           Debate Transcript
         </h2>
-        <span className="rounded-sm border border-[#d6d3cd] bg-[#f8f7f4] px-2.5 py-0.5 text-xs font-medium text-gray-700">
-          Round {currentRound} of {totalRounds}
-        </span>
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="rounded-sm border border-[#d6d3cd] bg-[#f8f7f4] px-2.5 py-0.5 text-xs font-medium text-gray-700">
+            Round {currentRound} of {totalRounds}
+          </span>
+          <DownloadScriptMenu script={script} />
+        </div>
       </div>
 
       {/* Empty state before any turns have been delivered */}

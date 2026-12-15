@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useState } from 'react';
 import { AgentCard } from './components/AgentCard';
 import { DebateControls } from './components/DebateControls';
+import { DebateScriptPrint } from './components/DebateScriptPrint';
 import { JudgeCard } from './components/JudgeCard';
 import { Transcript } from './components/Transcript';
 import { VerdictCard } from './components/VerdictCard';
 import { useDebate } from './hooks/useDebate';
 import { useSpeech } from './hooks/useSpeech';
+import { buildDebateScript } from './utils/debateScript';
 import type {
   AgentDisplayStatus,
   AgentId,
@@ -145,114 +147,134 @@ export function App() {
     speech.replaySpeech(formatVerdictSpeech(verdict), 'judge', 'verdict');
   };
 
+  // Build a read-only export model from the current debate. It powers the
+  // TXT/Markdown downloads and the dedicated print/PDF layout.
+  const debateScript = buildDebateScript({
+    topic,
+    totalRounds: rounds,
+    messages: debate.messages,
+    verdict: debate.verdict,
+    topicBrief: debate.topicBrief,
+    isDebating: debate.isDebating,
+  });
+
   return (
-    <div className="min-h-screen bg-[#f8f7f4] text-gray-900">
-      {/* Top Header, Hero, and Topic/Controls Bar */}
-      <DebateControls
-        topic={topic}
-        rounds={rounds}
-        webSearch={webSearch}
-        maxSources={maxSources}
-        isDebating={debate.isDebating}
-        health={debate.health}
-        healthLoading={debate.healthLoading}
-        providerSwitching={debate.providerSwitching}
-        researchStatus={debate.researchStatus}
-        topicBrief={debate.topicBrief}
-        speechSupported={speech.speechSupported}
-        speechEnabled={speech.speechEnabled}
-        isMuted={speech.isMuted}
-        onTopicChange={setTopic}
-        onRoundsChange={setRounds}
-        onWebSearchChange={handleWebSearchChange}
-        onStart={handleStart}
-        onStop={debate.stopDebate}
-        onRefreshHealth={() => void debate.refreshHealth()}
-        onSwitchProvider={(provider) => void debate.switchProvider(provider)}
-        onSpeechEnabledChange={speech.setSpeechEnabled}
-        onToggleMute={speech.toggleMute}
-      />
+    <>
+      <div
+        className={`min-h-screen bg-[#f8f7f4] text-gray-900 ${
+          debateScript.hasContent ? 'print:hidden' : ''
+        }`}
+      >
+        {/* Top Header, Hero, and Topic/Controls Bar */}
+        <DebateControls
+          topic={topic}
+          rounds={rounds}
+          webSearch={webSearch}
+          maxSources={maxSources}
+          isDebating={debate.isDebating}
+          health={debate.health}
+          healthLoading={debate.healthLoading}
+          providerSwitching={debate.providerSwitching}
+          researchStatus={debate.researchStatus}
+          topicBrief={debate.topicBrief}
+          speechSupported={speech.speechSupported}
+          speechEnabled={speech.speechEnabled}
+          isMuted={speech.isMuted}
+          onTopicChange={setTopic}
+          onRoundsChange={setRounds}
+          onWebSearchChange={handleWebSearchChange}
+          onStart={handleStart}
+          onStop={debate.stopDebate}
+          onRefreshHealth={() => void debate.refreshHealth()}
+          onSwitchProvider={(provider) => void debate.switchProvider(provider)}
+          onSpeechEnabledChange={speech.setSpeechEnabled}
+          onToggleMute={speech.toggleMute}
+        />
 
-      <main className="mx-auto max-w-7xl space-y-6 px-4 pb-10 sm:px-6">
-        {/* Error Banner shown if the backend returns an error or network fails */}
-        {debate.error && (
-          <div
-            role="alert"
-            className="rounded-sm border border-rose-300 bg-rose-50 px-4 py-3 text-sm text-rose-900"
-          >
-            {debate.error}
+        <main className="mx-auto max-w-7xl space-y-6 px-4 pb-10 sm:px-6">
+          {/* Error Banner shown if the backend returns an error or network fails */}
+          {debate.error && (
+            <div
+              role="alert"
+              className="rounded-sm border border-rose-300 bg-rose-50 px-4 py-3 text-sm text-rose-900"
+            >
+              {debate.error}
+            </div>
+          )}
+
+          {/* Three-Column Debate Arena (stacks vertically on smaller screens) */}
+          <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
+            {/* Left: Affirmative ("Pro") Agent */}
+            <AgentCard
+              side="affirmative"
+              name={affirmativeMessages[0]?.agent_name || 'Affirmative'}
+              role={affirmativeMessages[0]?.role || 'Argues in favour of the topic'}
+              status={getDisplayStatus('affirmative')}
+              totalRounds={rounds}
+              messages={affirmativeMessages}
+              speechSupported={speech.speechSupported}
+              isMuted={speech.isMuted}
+              onReplay={handleReplayMessage}
+            />
+
+            {/* Center: AI Judge (Moderator & Evaluator) */}
+            <JudgeCard
+              status={getDisplayStatus('judge')}
+              isDebating={debate.isDebating}
+              currentRound={debate.currentRound}
+              totalRounds={rounds}
+              messageCount={debate.messages.length}
+              latestAffirmative={
+                affirmativeMessages[affirmativeMessages.length - 1] ?? null
+              }
+              latestNegative={
+                negativeMessages[negativeMessages.length - 1] ?? null
+              }
+              verdict={debate.verdict}
+            />
+
+            {/* Right: Negative ("Con") Agent */}
+            <AgentCard
+              side="negative"
+              name={negativeMessages[0]?.agent_name || 'Negative'}
+              role={negativeMessages[0]?.role || 'Argues against the topic'}
+              status={getDisplayStatus('negative')}
+              totalRounds={rounds}
+              messages={negativeMessages}
+              speechSupported={speech.speechSupported}
+              isMuted={speech.isMuted}
+              onReplay={handleReplayMessage}
+            />
           </div>
-        )}
 
-        {/* Three-Column Debate Arena (stacks vertically on smaller screens) */}
-        <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
-          {/* Left: Affirmative ("Pro") Agent */}
-          <AgentCard
-            side="affirmative"
-            name={affirmativeMessages[0]?.agent_name || 'Affirmative'}
-            role={affirmativeMessages[0]?.role || 'Argues in favour of the topic'}
-            status={getDisplayStatus('affirmative')}
-            totalRounds={rounds}
-            messages={affirmativeMessages}
-            speechSupported={speech.speechSupported}
-            isMuted={speech.isMuted}
-            onReplay={handleReplayMessage}
-          />
+          {/* Bottom Two-Column Section: Transcript (Left) + Final Verdict (Right) */}
+          <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+            <Transcript
+              messages={debate.messages}
+              verdict={debate.verdict}
+              currentRound={debate.currentRound}
+              totalRounds={rounds}
+              script={debateScript}
+              speakingMessageId={speech.speakingMessageId}
+              speechSupported={speech.speechSupported}
+              isMuted={speech.isMuted}
+              onReplay={handleReplayMessage}
+              onReplayVerdict={handleReplayVerdict}
+            />
 
-          {/* Center: AI Judge (Moderator & Evaluator) */}
-          <JudgeCard
-            status={getDisplayStatus('judge')}
-            isDebating={debate.isDebating}
-            currentRound={debate.currentRound}
-            totalRounds={rounds}
-            messageCount={debate.messages.length}
-            latestAffirmative={
-              affirmativeMessages[affirmativeMessages.length - 1] ?? null
-            }
-            latestNegative={
-              negativeMessages[negativeMessages.length - 1] ?? null
-            }
-            verdict={debate.verdict}
-          />
+            <VerdictCard
+              verdict={debate.verdict}
+              isDebating={debate.isDebating}
+              speechSupported={speech.speechSupported}
+              isMuted={speech.isMuted}
+              onReplayVerdict={handleReplayVerdict}
+            />
+          </div>
+        </main>
+      </div>
 
-          {/* Right: Negative ("Con") Agent */}
-          <AgentCard
-            side="negative"
-            name={negativeMessages[0]?.agent_name || 'Negative'}
-            role={negativeMessages[0]?.role || 'Argues against the topic'}
-            status={getDisplayStatus('negative')}
-            totalRounds={rounds}
-            messages={negativeMessages}
-            speechSupported={speech.speechSupported}
-            isMuted={speech.isMuted}
-            onReplay={handleReplayMessage}
-          />
-        </div>
-
-        {/* Bottom Two-Column Section: Transcript (Left) + Final Verdict (Right) */}
-        <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-          <Transcript
-            messages={debate.messages}
-            verdict={debate.verdict}
-            currentRound={debate.currentRound}
-            totalRounds={rounds}
-            speakingMessageId={speech.speakingMessageId}
-            speechSupported={speech.speechSupported}
-            isMuted={speech.isMuted}
-            onReplay={handleReplayMessage}
-            onReplayVerdict={handleReplayVerdict}
-          />
-
-          <VerdictCard
-            verdict={debate.verdict}
-            isDebating={debate.isDebating}
-            speechSupported={speech.speechSupported}
-            isMuted={speech.isMuted}
-            onReplayVerdict={handleReplayVerdict}
-          />
-        </div>
-      </main>
-    </div>
+      {debateScript.hasContent && <DebateScriptPrint script={debateScript} />}
+    </>
   );
 }
 
