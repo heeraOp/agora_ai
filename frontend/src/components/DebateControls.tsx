@@ -147,9 +147,9 @@ export function DebateControls({
 
           {/* Right: Crisp Rectangular Bordered Pills */}
           <div className="flex flex-wrap items-center gap-2">
-            {/* Ollama / NVIDIA Connection Pill */}
+            {/* Active Provider Connection & Model Pill */}
             <div
-              className="flex items-center gap-2 rounded-sm border border-[#d6d3cd] bg-white px-2.5 py-1 text-xs text-gray-700"
+              className="flex min-h-[30px] max-w-full items-center gap-1.5 rounded-sm border border-[#d6d3cd] bg-white px-2.5 py-1 text-xs text-gray-700"
               title={
                 isModelLocked
                   ? 'Model locked during active session'
@@ -157,7 +157,7 @@ export function DebateControls({
               }
             >
               <span
-                className={`h-2 w-2 rounded-full ${
+                className={`h-2 w-2 shrink-0 rounded-full ${
                   healthLoading
                     ? 'bg-gray-300'
                     : isOllamaConnected
@@ -165,12 +165,12 @@ export function DebateControls({
                       : 'bg-rose-600'
                 }`}
               />
-              <span className="font-medium">
+              <span className="whitespace-nowrap font-medium">
                 {healthLoading
                   ? 'Checking...'
                   : isOllamaConnected
-                    ? `${providerLabel}:`
-                    : `${providerLabel} Disconnected`}
+                    ? providerLabel
+                    : `${providerLabel} Offline`}
               </span>
               {!healthLoading && isOllamaConnected && modelOptions.length > 0 && (
                 <select
@@ -178,7 +178,7 @@ export function DebateControls({
                   value={currentModel}
                   disabled={isModelLocked || providerSwitching}
                   onChange={(e) => onSwitchProvider(activeProvider, e.target.value)}
-                  className="max-w-[190px] truncate rounded-xs border border-[#d6d3cd] bg-[#f8f7f4] px-1.5 py-0.5 text-[11px] font-medium text-gray-800 focus:border-gray-700 focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
+                  className="max-w-[155px] truncate rounded-xs border border-[#d6d3cd] bg-[#f8f7f4] px-1.5 py-0 text-[11px] leading-5 font-medium text-gray-800 focus:border-gray-700 focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
                   title={
                     isModelLocked
                       ? 'Model locked during active session'
@@ -202,44 +202,44 @@ export function DebateControls({
                 type="button"
                 onClick={onRefreshHealth}
                 disabled={healthLoading}
-                className="rounded-sm p-0.5 text-gray-400 hover:bg-gray-100 hover:text-gray-700 disabled:opacity-50"
+                className="shrink-0 rounded-sm p-0.5 text-gray-400 hover:bg-gray-100 hover:text-gray-700 disabled:opacity-50"
                 aria-label="Refresh connection status"
               >
                 <RefreshCw
                   className={`h-3 w-3 ${healthLoading ? 'animate-spin' : ''}`}
                 />
               </button>
+            </div>
 
-              {/* Compact Provider Switcher (Ollama / NVIDIA / OpenRouter / GLM) */}
-              <div
-                className="ml-1 inline-flex items-center rounded-sm border border-[#d6d3cd] bg-[#f8f7f4] p-0.5"
-                role="group"
-                aria-label="Switch LLM provider"
-              >
-                {(['ollama', 'nvidia', 'openrouter', 'glm'] as const).map((prov) => {
-                  const isActive = activeProvider === prov;
-                  return (
-                    <button
-                      key={prov}
-                      type="button"
-                      disabled={isModelLocked || providerSwitching || isActive}
-                      onClick={() => onSwitchProvider(prov)}
-                      className={`rounded-xs px-1.5 py-0.5 text-[10px] font-semibold transition-colors disabled:cursor-not-allowed ${
-                        isActive
-                          ? 'bg-[#111827] text-white'
-                          : 'text-gray-700 hover:bg-white disabled:opacity-50'
-                      }`}
-                      title={
-                        isModelLocked
-                          ? 'Model locked during active session'
-                          : `Switch provider to ${PROVIDER_LABELS[prov]}`
-                      }
-                    >
-                      {PROVIDER_LABELS[prov]}
-                    </button>
-                  );
-                })}
-              </div>
+            {/* Compact Provider Switcher Pill (Ollama / NVIDIA / OpenRouter / GLM) */}
+            <div
+              className="inline-flex min-h-[30px] flex-wrap items-center gap-0.5 rounded-sm border border-[#d6d3cd] bg-white p-0.5"
+              role="group"
+              aria-label="Switch LLM provider"
+            >
+              {(['ollama', 'nvidia', 'openrouter', 'glm'] as const).map((prov) => {
+                const isActive = activeProvider === prov;
+                return (
+                  <button
+                    key={prov}
+                    type="button"
+                    disabled={isModelLocked || providerSwitching || isActive}
+                    onClick={() => onSwitchProvider(prov)}
+                    className={`rounded-xs px-2 py-0.5 text-[11px] leading-4 font-semibold whitespace-nowrap transition-colors disabled:cursor-not-allowed ${
+                      isActive
+                        ? 'bg-[#111827] text-white'
+                        : 'text-gray-700 hover:bg-[#f8f7f4] disabled:opacity-50'
+                    }`}
+                    title={
+                      isModelLocked
+                        ? 'Model locked during active session'
+                        : `Switch provider to ${PROVIDER_LABELS[prov]}`
+                    }
+                  >
+                    {PROVIDER_LABELS[prov]}
+                  </button>
+                );
+              })}
             </div>
 
             {/* Speech Controls */}
