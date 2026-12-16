@@ -32,7 +32,6 @@ export interface CheirapLandingProps {
   illustrationSrc?: string;
   githubUrl?: string;
   onEnterPlayground: () => void;
-  onWatchDemo?: () => void;
 }
 
 const NAV_ITEMS: NavItem[] = [
@@ -137,7 +136,6 @@ export default function CheirapLanding({
   illustrationSrc = '/cheirap-debate.png',
   githubUrl = 'https://github.com',
   onEnterPlayground,
-  onWatchDemo,
 }: CheirapLandingProps) {
   const [activePage, setActivePage] = useState<LandingPage>(() => getPageFromHash());
   const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false);
@@ -293,19 +291,6 @@ export default function CheirapLanding({
                   </svg>
                   <span>Enter Playground</span>
                 </button>
-
-                {onWatchDemo && (
-                  <button
-                    type="button"
-                    className="btn-secondary-hero"
-                    onClick={onWatchDemo}
-                  >
-                    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
-                      <path d="M3.5 2.75L13 8L3.5 13.25V2.75Z" strokeLinejoin="round" />
-                    </svg>
-                    <span>Watch Live Demo</span>
-                  </button>
-                )}
               </div>
 
               <p className="cheirap-trust-note">

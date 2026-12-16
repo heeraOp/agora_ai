@@ -38,7 +38,6 @@ function formatVerdictSpeech(verdict: DebateVerdict): string {
 }
 
 const DEFAULT_TOPIC = 'Should artificial intelligence development be open-source?';
-const DEMO_TOPIC = 'How should cities balance green space with housing?';
 const TOPIC_STORAGE_KEY = 'cheirap_debate_topic_v1';
 const ROUNDS_STORAGE_KEY = 'cheirap_debate_rounds_v1';
 const VIEW_STORAGE_KEY = 'cheirap_active_view_v1';
@@ -154,18 +153,6 @@ export function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  // Load the featured landing-page debate question and launch a live demo run
-  const handleWatchDemo = () => {
-    setTopic(DEMO_TOPIC);
-    setActiveView('playground');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-
-    if (!debate.isDebating) {
-      speech.cancelSpeech();
-      void debate.startDebate(DEMO_TOPIC, rounds, webSearch, maxSources);
-    }
-  };
-
   // Return to the editorial landing page without losing existing debate state
   const handleBackToHome = () => {
     setActiveView('landing');
@@ -215,7 +202,6 @@ export function App() {
         illustrationSrc="/cheirap-debate.png"
         githubUrl="https://github.com/heeraOp"
         onEnterPlayground={handleEnterPlayground}
-        onWatchDemo={handleWatchDemo}
       />
     );
   }
