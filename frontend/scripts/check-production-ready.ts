@@ -51,10 +51,10 @@ const jsonErr = new Response(JSON.stringify({ detail: 'Rate limit exceeded' }), 
 });
 assert.equal(await extractApiError(jsonErr, 'Fallback'), 'Rate limit exceeded');
 
-// 4. Cloudflare Pages static files presence
+// 4. Cloudflare Workers & Pages static config presence
 const frontendDir = resolve(import.meta.dirname, '..');
 assert.ok(existsSync(resolve(frontendDir, 'public/_headers')));
-assert.ok(existsSync(resolve(frontendDir, 'public/_redirects')));
+assert.ok(!existsSync(resolve(frontendDir, 'public/_redirects')));
 assert.ok(existsSync(resolve(frontendDir, '.node-version')));
 assert.ok(existsSync(resolve(frontendDir, 'wrangler.jsonc')));
 const wranglerCfg = JSON.parse(readFileSync(resolve(frontendDir, 'wrangler.jsonc'), 'utf8')) as {
@@ -66,7 +66,6 @@ assert.equal(wranglerCfg.name, 'cheirap');
 assert.ok(wranglerCfg.compatibility_date);
 assert.equal(wranglerCfg.assets?.directory, './dist');
 assert.equal(wranglerCfg.assets?.not_found_handling, 'single-page-application');
-assert.match(readFileSync(resolve(frontendDir, 'public/_redirects'), 'utf8'), /\/index\.html\s+200/);
 
 // 5. Cloudflare Pages Function proxy behavior
 const missingBackendResp = await onRequest({
