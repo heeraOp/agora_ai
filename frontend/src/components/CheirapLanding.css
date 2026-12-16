@@ -127,19 +127,26 @@
   gap: 8px;
   padding: 9px 16px;
   border-radius: 8px;
-  border: 1px solid #dcd4c6;
-  background-color: var(--surface-white);
-  color: var(--text-primary);
+  border: 1px solid #16202a;
+  background-color: #16202a;
+  color: #ffffff;
   font-family: var(--font-sans);
   font-size: 0.9rem;
   font-weight: 600;
+  white-space: nowrap;
   text-decoration: none;
   cursor: pointer;
-  transition: border-color 0.2s ease, transform 0.15s ease;
+  box-shadow: 0 2px 8px rgba(22, 32, 42, 0.14);
+  transition: background-color 0.2s ease, border-color 0.2s ease, transform 0.15s ease;
+}
+
+.btn-github svg {
+  flex-shrink: 0;
 }
 
 .btn-github:hover {
-  border-color: #b9ad99;
+  background-color: #243241;
+  border-color: #243241;
   transform: translateY(-1px);
 }
 
@@ -545,13 +552,21 @@
 }
 
 @media (max-width: 768px) {
-  .cheirap-nav-links,
-  .cheirap-nav-actions {
+  .cheirap-nav {
+    gap: 10px;
+  }
+
+  .cheirap-nav-links {
     display: none;
+  }
+
+  .cheirap-nav-actions {
+    margin-left: auto;
   }
 
   .cheirap-mobile-toggle {
     display: inline-flex;
+    flex-shrink: 0;
   }
 
   .features-grid,
@@ -563,6 +578,12 @@
 @media (max-width: 600px) {
   .cheirap-container {
     padding: 0 16px;
+  }
+
+  .btn-github {
+    padding: 8px 11px;
+    font-size: 0.78rem;
+    gap: 6px;
   }
 
   .cheirap-main {
@@ -588,5 +609,17 @@
 
   .editorial-card {
     padding: 22px 20px;
+  }
+}
+
+@media (max-width: 390px) {
+  .cheirap-logo span {
+    font-size: 1.05rem;
+  }
+
+  .btn-github {
+    padding: 7px 9px;
+    font-size: 0.72rem;
+    gap: 5px;
   }
 }
