@@ -95,7 +95,7 @@ const FEATURE_CARDS: FeatureCardItem[] = [
   {
     tag: 'UX & Portability',
     title: 'Voice Narration, Model Switch & Exports',
-    body: 'Listen hands-free with queued per-agent voice synthesis, switch between Ollama, NVIDIA NIM, OpenRouter, or GLM/Z.AI when idle, and download scripts as PDF, Markdown, or TXT.',
+    body: 'Listen hands-free with queued per-agent voice synthesis, switch between NVIDIA NIM, OpenRouter, or GLM/Z.AI when idle, and download scripts as PDF, Markdown, or TXT.',
     dotColor: 'gold',
   },
 ];
@@ -373,7 +373,7 @@ export default function CheirapLanding({
               <div className="tech-stack-pills">
                 <span>React + TypeScript + Vite</span>
                 <span>FastAPI + LangGraph</span>
-                <span>Ollama • NVIDIA NIM • OpenRouter • Z.AI</span>
+                <span>NVIDIA NIM • OpenRouter • Z.AI</span>
                 <span>Tavily • DuckDuckGo • Firecrawl</span>
               </div>
             </div>

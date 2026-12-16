@@ -37,7 +37,6 @@ function formatVerdictSpeech(verdict: DebateVerdict): string {
   ).toFixed(1)} out of 10. ${verdict.reasoning}`;
 }
 
-const DEFAULT_TOPIC = 'Should artificial intelligence development be open-source?';
 const TOPIC_STORAGE_KEY = 'cheirap_debate_topic_v1';
 const ROUNDS_STORAGE_KEY = 'cheirap_debate_rounds_v1';
 const VIEW_STORAGE_KEY = 'cheirap_active_view_v1';
@@ -63,9 +62,9 @@ export function App() {
   const [topic, setTopic] = useState<string>(() => {
     try {
       const saved = window.sessionStorage.getItem(TOPIC_STORAGE_KEY);
-      return saved !== null ? saved : DEFAULT_TOPIC;
+      return saved !== null ? saved : '';
     } catch {
-      return DEFAULT_TOPIC;
+      return '';
     }
   });
 

@@ -162,7 +162,6 @@ export function useDebate(options: UseDebateOptions = {}): UseDebateReturn {
   const [health, setHealth] = useState<HealthStatus | null>(null);
   const [healthLoading, setHealthLoading] = useState<boolean>(true);
   const [availableModels, setAvailableModels] = useState<Record<LLMProvider, string[]>>({
-    ollama: [],
     nvidia: [],
     openrouter: [],
     glm: [],
@@ -291,7 +290,6 @@ export function useDebate(options: UseDebateOptions = {}): UseDebateReturn {
       }>(response);
       if (data?.models) {
         setAvailableModels((prev) => ({
-          ollama: data.models?.ollama ?? prev.ollama,
           nvidia: data.models?.nvidia ?? prev.nvidia,
           openrouter: data.models?.openrouter ?? prev.openrouter,
           glm: data.models?.glm ?? prev.glm,

@@ -587,10 +587,7 @@ async def list_available_models() -> dict[str, dict[str, list[str]]]:
         return out
 
     free_openrouter_models = [
-        "meta-llama/llama-3.3-70b-instruct:free",
-        "google/gemma-3-27b-it:free",
-        "qwen/qwen3-32b:free",
-        "mistralai/mistral-small-3.1-24b-instruct:free",
+        "openrouter/free",
     ]
     if config.openrouter_model.endswith(":free") or config.openrouter_model == "openrouter/free":
         free_openrouter_models.insert(0, config.openrouter_model)

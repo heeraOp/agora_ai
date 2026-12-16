@@ -74,14 +74,12 @@ export function DebateControls({
   const activeProvider: LLMProvider =
     health?.provider === 'nvidia' ||
     health?.provider === 'openrouter' ||
-    health?.provider === 'glm' ||
-    health?.provider === 'ollama'
+    health?.provider === 'glm'
       ? health.provider
       : health?.model?.toLowerCase().startsWith('nvidia/')
         ? 'nvidia'
-        : 'ollama';
+        : 'openrouter';
   const PROVIDER_LABELS: Record<LLMProvider, string> = {
-    ollama: 'Ollama',
     nvidia: 'NVIDIA',
     openrouter: 'OpenRouter',
     glm: 'GLM',
@@ -212,13 +210,13 @@ export function DebateControls({
               </button>
             </div>
 
-            {/* Compact Provider Switcher Pill (Ollama / NVIDIA / OpenRouter / GLM) */}
+            {/* Compact Provider Switcher Pill (NVIDIA / OpenRouter / GLM) */}
             <div
               className="inline-flex min-h-[30px] flex-wrap items-center gap-0.5 rounded-sm border border-[#d6d3cd] bg-white p-0.5"
               role="group"
               aria-label="Switch LLM provider"
             >
-              {(['ollama', 'nvidia', 'openrouter', 'glm'] as const).map((prov) => {
+              {(['nvidia', 'openrouter', 'glm'] as const).map((prov) => {
                 const isActive = activeProvider === prov;
                 return (
                   <button
@@ -386,17 +384,10 @@ export function DebateControls({
                 value={topic}
                 onChange={(e) => onTopicChange(e.target.value)}
                 disabled={isDebating}
-                aria-describedby="debate-topic-helper"
-                placeholder="Enter a topic to debate"
+                placeholder="Enter debate topic here"
                 className="w-full bg-transparent py-0.5 text-sm text-[#16202a] placeholder:text-gray-400 focus:outline-none disabled:text-gray-500"
               />
             </div>
-            <p
-              id="debate-topic-helper"
-              className="text-[11px] text-[#5d6773]"
-            >
-              What would you like the agents to debate?
-            </p>
           </div>
 
           <div className="flex items-center justify-end gap-2 sm:mt-5">

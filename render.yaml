@@ -49,7 +49,7 @@ services:
       - key: OPENROUTER_API_KEY
         sync: false
       - key: OPENROUTER_MODEL
-        value: meta-llama/llama-3.3-70b-instruct:free
+        value: openrouter/free
       - key: NVIDIA_API_KEY
         sync: false
       - key: GLM_API_KEY

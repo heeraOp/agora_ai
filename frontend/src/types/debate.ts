@@ -9,7 +9,7 @@
 export type AgentId = 'affirmative' | 'negative' | 'judge';
 
 // Supported backend LLM providers
-export type LLMProvider = 'ollama' | 'nvidia' | 'openrouter' | 'glm';
+export type LLMProvider = 'nvidia' | 'openrouter' | 'glm';
 
 // Union type for status values sent by the backend while an agent is working or waiting
 export type AgentBackendStatus = 'thinking' | 'idle';
