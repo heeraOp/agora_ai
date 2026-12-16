@@ -5,6 +5,7 @@ import {
   Landmark,
   Lock,
   MessageSquare,
+  MessageSquareText,
   Play,
   RefreshCw,
   Square,
@@ -365,25 +366,40 @@ export function DebateControls({
       <div className="mx-auto max-w-4xl px-4 py-4 sm:px-6">
         <form
           onSubmit={handleSubmit}
-          className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-center"
+          className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-center"
         >
-          <div className="flex flex-1 items-center gap-2 rounded-sm border border-[#d6d3cd] bg-white px-3 py-1.5">
-            <MessageSquare className="h-4 w-4 shrink-0 text-gray-400" />
-            <label htmlFor="debate-topic" className="sr-only">
+          <div className="flex flex-1 flex-col gap-1">
+            <label
+              htmlFor="debate-topic"
+              className="text-xs font-semibold tracking-wide text-[#16202a]"
+            >
               Debate Topic
             </label>
-            <input
-              id="debate-topic"
-              type="text"
-              value={topic}
-              onChange={(e) => onTopicChange(e.target.value)}
-              disabled={isDebating}
-              placeholder="Enter a debate topic (e.g., Should AI systems be open-source?)"
-              className="w-full bg-transparent py-0.5 text-sm text-gray-900 placeholder:text-gray-400 focus:outline-none disabled:text-gray-500"
-            />
+            <div className="flex items-center gap-2 rounded-sm border border-[#d6d3cd] bg-[#fffdf8] px-3 py-1.5 transition-colors focus-within:border-[#16202a]">
+              <MessageSquareText
+                className="h-4 w-4 shrink-0 text-[#16202a]/70"
+                aria-hidden="true"
+              />
+              <input
+                id="debate-topic"
+                type="text"
+                value={topic}
+                onChange={(e) => onTopicChange(e.target.value)}
+                disabled={isDebating}
+                aria-describedby="debate-topic-helper"
+                placeholder="Enter a topic to debate"
+                className="w-full bg-transparent py-0.5 text-sm text-[#16202a] placeholder:text-gray-400 focus:outline-none disabled:text-gray-500"
+              />
+            </div>
+            <p
+              id="debate-topic-helper"
+              className="text-[11px] text-[#5d6773]"
+            >
+              What would you like the agents to debate?
+            </p>
           </div>
 
-          <div className="flex items-center justify-end gap-2">
+          <div className="flex items-center justify-end gap-2 sm:mt-5">
             <label
               htmlFor="debate-rounds"
               className="text-xs font-medium text-gray-600"
