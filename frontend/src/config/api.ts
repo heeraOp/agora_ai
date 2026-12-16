@@ -1,14 +1,3 @@
-interface ViteEnvLike {
-  VITE_API_URL?: string;
-  VITE_API_KEY?: string;
-  DEV?: boolean;
-}
-
-function getViteEnv(): ViteEnvLike {
-  const meta = import.meta as unknown as { env?: ViteEnvLike };
-  return meta.env ?? {};
-}
-
 /**
  * Resolve the backend API base URL:
  * 1. Explicit `VITE_API_URL` (trailing slashes stripped) when set.
@@ -17,8 +6,8 @@ function getViteEnv(): ViteEnvLike {
  *    Functions proxy (`functions/api/[[path]].ts`) works with zero CORS setup.
  */
 export function resolveApiBaseUrl(
-  rawUrl: string | undefined = getViteEnv().VITE_API_URL,
-  isDev: boolean = Boolean(getViteEnv().DEV)
+  rawUrl: string | undefined = import.meta.env?.VITE_API_URL,
+  isDev: boolean = Boolean(import.meta.env?.DEV)
 ): string {
   const trimmed = (rawUrl ?? '').trim().replace(/\/+$/, '');
   if (trimmed) return trimmed;
@@ -30,7 +19,7 @@ export const API_BASE_URL = resolveApiBaseUrl();
 /** Build request headers including optional `X-API-Key` when `VITE_API_KEY` is configured. */
 export function getApiHeaders(
   extra: Record<string, string> = {},
-  rawApiKey: string | undefined = getViteEnv().VITE_API_KEY
+  rawApiKey: string | undefined = import.meta.env?.VITE_API_KEY
 ): Record<string, string> {
   const headers: Record<string, string> = { ...extra };
   const apiKey = (rawApiKey ?? '').trim();
