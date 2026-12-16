@@ -8,13 +8,13 @@ Before the debate begins, a **Topic Analyst** normalizes the motion, defines key
 CHEIRAP is built around structured multi-agent orchestration, traceable evidence, transparent evaluation, real-time debate streaming, session resilience, and a usable interactive product experience. It is not a basic chatbot or an isolated AI debate experiment.
 ## Screenshots
 ### Live Debate Arena
-![CHEIRAP Live Debate Arena](docs/photo_6.png)
+![CHEIRAP Live Debate Arena](docs/photo_4.png)
 *Live debate experience showing the topic setup, agent participants, and debate progress.*
 ### AI Judge Evaluation
 ![CHEIRAP AI Judge Evaluation](docs/photo_5.png)
 *Structured Judge evaluation, scoring criteria, and verdict explanation.*
 ### Verdict and Claim Verification
-![CHEIRAP Verdict and Claim Verification](docs/photo_4.png)
+![CHEIRAP Verdict and Claim Verification](docs/photo_6.png)
 *Final debate outcome and claim-level verification.*
 ## What CHEIRAP Demonstrates
 CHEIRAP connects product-facing debate UX with inspectable backend orchestration:
