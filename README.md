@@ -1,5 +1,7 @@
 
 # CHEIRAP — Multi-Agent AI Debate Arena
+# Live link: https://cheirap.iamalldestitute.workers.dev
+# Backend server load time : 60 secs
 CHEIRAP is a structured, evidence-aware debate system that turns a user's motion into a live, auditable argument between three coordinated participants:
 - **Affirmative (Pro)** — argues in favour of the motion.
 - **Negative (Con)** — argues against the motion.
